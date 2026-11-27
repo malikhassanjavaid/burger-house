@@ -6,7 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 
-/// A user-facing error from a Hungry Spot Cloud Function call.
+/// A user-facing error from a Hungry Spot server call.
 class CloudFunctionException implements Exception {
   const CloudFunctionException(this.message, {this.code = 'unknown'});
 
@@ -19,16 +19,37 @@ class CloudFunctionException implements Exception {
   String toString() => message;
 }
 
-/// Calls Hungry Spot's callable Cloud Functions, with one retry for expired
-/// sign-in tokens and transient network failures.
+/// Returns a Firebase ID token for the signed-in customer, or null.
+typedef IdTokenProvider = Future<String?> Function(bool forceRefresh);
+
+/// Calls Hungry Spot's server endpoints (quoteOrder, placeOrder, payments,
+/// account deletion), with one retry for expired sign-in tokens and
+/// transient network failures.
 ///
-/// When the app is started with `--dart-define=USE_FIREBASE_EMULATORS=true`
-/// calls go to the local Functions emulator over HTTP instead.
+/// Where the server runs is chosen at build time:
+/// * `--dart-define=API_BASE_URL=https://...` uses the free Vercel server
+///   (`POST <API_BASE_URL>/api/<name>`).
+/// * `--dart-define=USE_FIREBASE_EMULATORS=true` uses the local Firebase
+///   Functions emulator (`tools/run_hot_reload.ps1`).
+/// * Otherwise, deployed Firebase Cloud Functions (needs the Blaze plan).
+///
+/// The Vercel server and the emulator speak the same callable wire format:
+/// `{"data": ...}` in, `{"result": ...}` or `{"error": {...}}` out.
 class CloudFunctionsClient {
-  CloudFunctionsClient([this._functions]);
+  CloudFunctionsClient({
+    this._functions,
+    this._httpClient,
+    IdTokenProvider? idToken,
+    String? apiBaseUrl,
+  }) : _idToken = idToken ?? _currentUserIdToken,
+       _apiBaseUrl = apiBaseUrl ?? _configuredApiBaseUrl;
 
   final FirebaseFunctions? _functions;
+  final http.Client? _httpClient;
+  final IdTokenProvider _idToken;
+  final String _apiBaseUrl;
 
+  static const _configuredApiBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const _callTimeout = Duration(seconds: 30);
   static const _retryDelay = Duration(milliseconds: 650);
   static const _useFunctionsEmulator = bool.fromEnvironment(
@@ -44,19 +65,44 @@ class CloudFunctionsClient {
     defaultValue: 5001,
   );
 
+  static Future<String?> _currentUserIdToken(bool forceRefresh) async {
+    return FirebaseAuth.instance.currentUser?.getIdToken(forceRefresh);
+  }
+
   Future<Map<String, dynamic>> call(
     String name,
     Map<String, dynamic> payload,
   ) async {
     if (_useFunctionsEmulator) {
-      return _callEmulatorFunction(name, payload);
+      final projectId = Firebase.app().options.projectId;
+      return _callHttp(
+        Uri.parse(
+          'http://$_functionsEmulatorHost:$_functionsEmulatorPort/'
+          '$projectId/us-central1/$name',
+        ),
+        payload,
+        isLocalEmulator: true,
+      );
     }
+    final apiBaseUrl = _apiBaseUrl.trim();
+    if (apiBaseUrl.isNotEmpty) {
+      final base = apiBaseUrl.endsWith('/')
+          ? apiBaseUrl.substring(0, apiBaseUrl.length - 1)
+          : apiBaseUrl;
+      return _callHttp(Uri.parse('$base/api/$name'), payload);
+    }
+    return _callFirebase(name, payload);
+  }
 
+  Future<Map<String, dynamic>> _callFirebase(
+    String name,
+    Map<String, dynamic> payload,
+  ) async {
     final functions = _functions ?? FirebaseFunctions.instance;
     for (var attempt = 0; ; attempt++) {
       try {
         if (attempt > 0) {
-          await FirebaseAuth.instance.currentUser?.getIdToken(true);
+          await _idToken(true);
           await Future<void>.delayed(_retryDelay);
         }
 
@@ -67,137 +113,129 @@ class CloudFunctionsClient {
         final response = await callable.call<Map<String, dynamic>>(payload);
         return Map<String, dynamic>.from(response.data);
       } on FirebaseFunctionsException catch (error) {
-        final canRetry = switch (error.code) {
-          'unavailable' || 'deadline-exceeded' || 'unauthenticated' => true,
-          _ => false,
-        };
-        if (attempt == 0 && canRetry) continue;
-        throw _mapFunctionsError(error);
+        if (attempt == 0 && _isRetryable(error.code)) continue;
+        throw _friendlyError(error.code, error.message);
       }
     }
   }
 
-  CloudFunctionException _mapFunctionsError(FirebaseFunctionsException error) {
-    return switch (error.code) {
+  Future<Map<String, dynamic>> _callHttp(
+    Uri endpoint,
+    Map<String, dynamic> payload, {
+    bool isLocalEmulator = false,
+  }) async {
+    final client = _httpClient ?? http.Client();
+    try {
+      for (var attempt = 0; ; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(_retryDelay);
+
+        final idToken = await _idToken(attempt > 0);
+        if (idToken == null || idToken.isEmpty) {
+          throw const CloudFunctionException(
+            'Please sign in again before continuing.',
+            code: 'unauthenticated',
+          );
+        }
+
+        final http.Response response;
+        try {
+          response = await client
+              .post(
+                endpoint,
+                headers: {
+                  'Authorization': 'Bearer $idToken',
+                  'Content-Type': 'application/json; charset=utf-8',
+                },
+                body: jsonEncode({'data': payload}),
+              )
+              .timeout(_callTimeout);
+        } on TimeoutException {
+          if (attempt == 0) continue;
+          throw _unreachable(isLocalEmulator, code: 'deadline-exceeded');
+        } on http.ClientException {
+          if (attempt == 0) continue;
+          throw _unreachable(isLocalEmulator, code: 'unavailable');
+        }
+
+        final Map<String, dynamic> decoded;
+        try {
+          decoded = response.body.isEmpty
+              ? <String, dynamic>{}
+              : Map<String, dynamic>.from(
+                  jsonDecode(response.body) as Map<dynamic, dynamic>,
+                );
+        } on FormatException {
+          throw const CloudFunctionException(
+            'The server returned an invalid response. Please try again.',
+          );
+        }
+
+        final error = decoded['error'];
+        if (response.statusCode < 200 ||
+            response.statusCode >= 300 ||
+            error != null) {
+          final status = error is Map ? error['status'] as String? : null;
+          final code = status != null
+              ? status.toLowerCase().replaceAll('_', '-')
+              : (response.statusCode == 401 ? 'unauthenticated' : 'internal');
+          if (attempt == 0 && _isRetryable(code)) continue;
+          throw _friendlyError(
+            code,
+            error is Map ? error['message'] as String? : null,
+          );
+        }
+
+        final result = decoded['result'] ?? decoded['data'];
+        if (result == null) return <String, dynamic>{};
+        if (result is! Map) {
+          throw const CloudFunctionException(
+            'The server returned an invalid response. Please try again.',
+          );
+        }
+        return Map<String, dynamic>.from(result);
+      }
+    } finally {
+      if (_httpClient == null) client.close();
+    }
+  }
+
+  static bool _isRetryable(String code) => switch (code) {
+    'unavailable' || 'deadline-exceeded' || 'unauthenticated' => true,
+    _ => false,
+  };
+
+  static CloudFunctionException _unreachable(
+    bool isLocalEmulator, {
+    required String code,
+  }) {
+    return CloudFunctionException(
+      isLocalEmulator
+          ? 'The local server cannot be reached. Keep the phone connected '
+                'by USB and start the app with run_hot_reload.ps1.'
+          : 'Hungry Spot could not be reached. Check your connection and '
+                'retry.',
+      code: code,
+    );
+  }
+
+  static CloudFunctionException _friendlyError(String code, String? message) {
+    return switch (code) {
       'unauthenticated' => const CloudFunctionException(
         'Your sign-in session expired. Please sign in again and retry.',
         code: 'unauthenticated',
       ),
       'unavailable' || 'deadline-exceeded' => CloudFunctionException(
         'Hungry Spot could not be reached. Check your connection and retry.',
-        code: error.code,
+        code: code,
       ),
       'internal' => const CloudFunctionException(
         'Something went wrong on our side. Please try again.',
         code: 'internal',
       ),
       _ => CloudFunctionException(
-        error.message ?? 'Something went wrong. Please try again.',
-        code: error.code,
+        message ?? 'Something went wrong. Please try again.',
+        code: code,
       ),
     };
-  }
-
-  Future<Map<String, dynamic>> _callEmulatorFunction(
-    String name,
-    Map<String, dynamic> payload,
-  ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw const CloudFunctionException(
-        'Please sign in again before continuing.',
-        code: 'unauthenticated',
-      );
-    }
-
-    final projectId = Firebase.app().options.projectId;
-    final endpoint = Uri.parse(
-      'http://$_functionsEmulatorHost:$_functionsEmulatorPort/'
-      '$projectId/us-central1/$name',
-    );
-
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        final idToken = await user.getIdToken(attempt > 0);
-        if (idToken == null || idToken.isEmpty) {
-          throw const CloudFunctionException(
-            'Your sign-in session expired. Please sign in again and retry.',
-            code: 'unauthenticated',
-          );
-        }
-
-        final response = await http
-            .post(
-              endpoint,
-              headers: {
-                'Authorization': 'Bearer $idToken',
-                'Content-Type': 'application/json; charset=utf-8',
-              },
-              body: jsonEncode({'data': payload}),
-            )
-            .timeout(_callTimeout);
-
-        final decoded = response.body.isEmpty
-            ? <String, dynamic>{}
-            : Map<String, dynamic>.from(
-                jsonDecode(response.body) as Map<dynamic, dynamic>,
-              );
-        final functionError = decoded['error'];
-        final isUnauthenticated =
-            response.statusCode == 401 ||
-            (functionError is Map &&
-                functionError['status'] == 'UNAUTHENTICATED');
-
-        if (isUnauthenticated && attempt == 0) {
-          await user.getIdToken(true);
-          await Future<void>.delayed(_retryDelay);
-          continue;
-        }
-
-        if (response.statusCode < 200 ||
-            response.statusCode >= 300 ||
-            functionError != null) {
-          final message = functionError is Map
-              ? functionError['message'] as String?
-              : null;
-          final status = functionError is Map
-              ? (functionError['status'] as String?)
-              : null;
-          throw CloudFunctionException(
-            message ?? 'The local Functions emulator is unavailable.',
-            code: status?.toLowerCase().replaceAll('_', '-') ?? 'unknown',
-          );
-        }
-
-        final result = decoded['result'] ?? decoded['data'];
-        if (result is! Map) {
-          throw const CloudFunctionException(
-            'The local Functions emulator returned an invalid response.',
-          );
-        }
-        return Map<String, dynamic>.from(result);
-      } on TimeoutException {
-        throw const CloudFunctionException(
-          'The local Functions emulator timed out. Keep the phone connected '
-          'by USB and restart the local test service.',
-          code: 'deadline-exceeded',
-        );
-      } on http.ClientException {
-        throw const CloudFunctionException(
-          'The local Functions emulator cannot be reached. Keep the phone '
-          'connected by USB and start the app with run_hot_reload.ps1.',
-          code: 'unavailable',
-        );
-      } on FormatException {
-        throw const CloudFunctionException(
-          'The local Functions emulator returned an invalid response.',
-        );
-      }
-    }
-
-    throw const CloudFunctionException(
-      'Your sign-in session expired. Please sign in again and retry.',
-      code: 'unauthenticated',
-    );
   }
 }

@@ -1,4 +1,4 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import '../../../core/services/cloud_functions_client.dart';
 
 typedef AccountDeletionInvoke = Future<void> Function();
 
@@ -18,15 +18,13 @@ class AccountDeletionService {
   final AccountDeletionInvoke _invoke;
 
   static Future<void> _firebaseInvoke() async {
-    await FirebaseFunctions.instance
-        .httpsCallable('deleteAccount')
-        .call<void>();
+    await CloudFunctionsClient().call('deleteAccount', const {});
   }
 
   Future<void> deleteAccount() async {
     try {
       await _invoke();
-    } on FirebaseFunctionsException catch (error) {
+    } on CloudFunctionException catch (error) {
       throw AccountDeletionException(accountDeletionMessageForCode(error.code));
     } on AccountDeletionException {
       rethrow;

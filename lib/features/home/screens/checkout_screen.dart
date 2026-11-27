@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -101,6 +103,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// The server-calculated price. Until it loads, the cart estimate is shown.
   OrderQuote? _quote;
+
+  /// One id per checkout so a retried cash order is only created once.
+  final String _orderRequestId = _newOrderRequestId();
+
+  static String _newOrderRequestId() {
+    final random = Random.secure();
+    return List.generate(
+      24,
+      (_) => random.nextInt(36).toRadixString(36),
+    ).join();
+  }
 
   OrderCart get _cart => OrderCart(
     items: widget.items,
@@ -364,6 +377,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           paymentMethod: _paymentMethod!.valueFor(widget.fulfillmentMethod),
           paymentIntentId: _completedCardPayment?.paymentIntentId,
           expectedTotalCents: isCard ? null : _quote?.totalCents,
+          requestId: isCard ? null : _orderRequestId,
         ),
       );
 

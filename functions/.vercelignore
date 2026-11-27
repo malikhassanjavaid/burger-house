@@ -1,0 +1,6 @@
+# Never upload local secrets or test-only files to Vercel.
+.secret.local
+.env*
+node_modules
+*.test.js
+firebase-debug.log

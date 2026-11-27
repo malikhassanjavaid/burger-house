@@ -93,6 +93,7 @@ class PlaceOrderRequest {
     required this.paymentMethod,
     this.paymentIntentId,
     this.expectedTotalCents,
+    this.requestId,
   });
 
   final OrderCart cart;
@@ -112,10 +113,15 @@ class PlaceOrderRequest {
   /// price differs, so customers are never surprised at the door.
   final int? expectedTotalCents;
 
+  /// Identifies this order attempt so a retried cash order is only created
+  /// once. Reuse the same id when retrying the same checkout.
+  final String? requestId;
+
   Map<String, dynamic> toPayload() => {
     'paymentMethod': paymentMethod,
     if (paymentIntentId != null) 'paymentIntentId': paymentIntentId,
     if (expectedTotalCents != null) 'expectedTotalCents': expectedTotalCents,
+    if (requestId != null) 'requestId': requestId,
     'cart': cart.toPayload(),
     'contact': {
       'receiverName': receiverName,

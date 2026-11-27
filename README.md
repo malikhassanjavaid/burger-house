@@ -38,7 +38,8 @@ Flutter UI
 ```
 
 Card details are collected by Stripe’s native SDK. Secret Stripe keys stay in
-Firebase Secret Manager and never ship in the app or repository.
+server environment variables (Vercel or Firebase Secret Manager) and never
+ship in the app or repository.
 
 ## Local setup
 
@@ -55,6 +56,39 @@ Stripe Functions emulator, establishes ADB forwarding, and runs hot reload:
 ```powershell
 powershell -ExecutionPolicy Bypass -File ".\tools\run_hot_reload.ps1"
 ```
+
+## Server (pricing, payments, orders)
+
+All prices, coupons, Stripe payments and orders are handled by a small server
+so a modified app can never change what a customer pays. The server code lives
+in `functions/` (`handlers.js`, `pricing.js`, `orders.js`, `menu_catalog.json`)
+and can run in three places; the app picks one at build time:
+
+| Where | When | App setting |
+|---|---|---|
+| Vercel (free, no card) | Shared demo builds | `"API_BASE_URL": "https://<project>.vercel.app"` in the config file |
+| Firebase Functions emulator | Local development | `run_hot_reload.ps1` (sets `USE_FIREBASE_EMULATORS`) |
+| Firebase Cloud Functions | Requires the Blaze plan | No setting |
+
+### Deploying to Vercel
+
+1. Firebase Console → Project settings → **Service accounts** → **Generate new
+   private key**. Keep the downloaded JSON file private and never commit it.
+2. On [vercel.com](https://vercel.com), sign in with GitHub and **Add New →
+   Project**, then import this repository.
+3. Set **Root Directory** to `functions`, keep **Framework Preset** as
+   *Other*, and leave the build settings empty.
+4. Add the environment variables:
+   - `FIREBASE_SERVICE_ACCOUNT`: the full contents of the JSON key file
+   - `STRIPE_SECRET_KEY`: your Stripe **test** secret key (`sk_test_...`)
+5. Deploy, then put the project URL in `stripe.config.json` as
+   `API_BASE_URL` and rebuild the app. Pushing to `main` redeploys
+   automatically.
+
+Endpoints are `POST /api/<name>` for `quoteOrder`, `createPaymentIntent`,
+`verifyPaymentIntent`, `placeOrder` and `deleteAccount`. They need a Firebase
+ID token (`Authorization: Bearer <token>`) and use the callable wire format
+(`{"data": ...}` in, `{"result": ...}` or `{"error": ...}` out).
 
 ## Firebase phone verification setup
 
