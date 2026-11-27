@@ -3,7 +3,7 @@
   "private": true,
   "main": "index.js",
   "engines": {
-    "node": "22"
+    "node": "22.x"
   },
   "scripts": {
     "test": "node --test index.test.js pricing.test.js http_adapter.test.js",
