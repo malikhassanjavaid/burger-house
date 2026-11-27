@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/services/cloud_functions_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_back_button.dart';
@@ -13,6 +14,7 @@ import '../data/sample_menu.dart';
 import '../models/cart_item.dart';
 import '../models/fulfillment_method.dart';
 import '../models/menu_item.dart';
+import '../services/order_service.dart';
 import 'checkout_screen.dart';
 import 'menu_details_screen.dart';
 
@@ -32,6 +34,7 @@ class CartScreen extends StatefulWidget {
     required this.onCartChanged,
     this.deliveryLocation,
     this.fulfillmentMethod = FulfillmentMethod.delivery,
+    this.orderService,
   });
 
   final List<CartItem> items;
@@ -39,6 +42,9 @@ class CartScreen extends StatefulWidget {
   final DeliveryLocation? deliveryLocation;
   final FulfillmentMethod fulfillmentMethod;
   final ValueChanged<List<CartItem>> onCartChanged;
+
+  /// Checks coupons and prices orders on the server. Injected in tests.
+  final OrderService? orderService;
 
   @override
   State<CartScreen> createState() => _CartScreenState();
@@ -53,8 +59,11 @@ class _CartScreenState extends State<CartScreen> {
   String? _couponCode;
 
   double get _subtotal => _items.fold(0, (sum, item) => sum + item.totalPrice);
-  double get _serviceFee => _items.isEmpty ? 0 : _subtotal * .05;
-  double get _discount => _couponCode == null ? 0 : _subtotal * .10;
+  // These are display estimates rounded like the server rounds them. The
+  // server recalculates every amount when the order is placed.
+  double get _serviceFee => _items.isEmpty ? 0 : _roundToCents(_subtotal * .05);
+  double get _discount =>
+      _couponCode == null ? 0 : _roundToCents(_subtotal * .10);
   double get _effectiveDeliveryFee =>
       widget.fulfillmentMethod.isPickup ? 0 : _deliveryFee;
   double get _total =>
@@ -62,6 +71,10 @@ class _CartScreenState extends State<CartScreen> {
       _discount +
       (_items.isEmpty ? 0 : _effectiveDeliveryFee) +
       _serviceFee;
+  static double _roundToCents(double value) => (value * 100).round() / 100;
+  late final OrderService _orderService = widget.orderService ?? OrderService();
+  bool _checkingCoupon = false;
+
   bool get _meetsMinimum => _subtotal >= _minimumOrder;
   int get _itemCount => _items.fold(0, (sum, item) => sum + item.quantity);
 
@@ -235,20 +248,60 @@ class _CartScreenState extends State<CartScreen> {
       ),
       builder: (_) => const _CouponSheet(),
     );
-    if (!mounted || result == null) return;
-    if (result == 'BURGER10') {
-      setState(() => _couponCode = result);
-      AppNotification.show(
-        context,
-        message: 'BURGER10 applied — you saved 10%!',
-        tone: AppNotificationTone.success,
+    if (!mounted || result == null || _checkingCoupon) return;
+    final code = result.trim().toUpperCase();
+    if (code.isEmpty) return;
+
+    // The server decides whether a coupon is valid for this customer.
+    _checkingCoupon = true;
+    try {
+      final quote = await _orderService.quote(
+        OrderCart(
+          items: _items,
+          fulfillmentMethod: widget.fulfillmentMethod,
+          couponCode: code,
+        ),
       );
-    } else {
+      if (!mounted) return;
+      switch (quote.couponStatus) {
+        case CouponStatus.applied:
+          setState(() => _couponCode = quote.couponCode ?? code);
+          AppNotification.show(
+            context,
+            message:
+                '${quote.couponCode ?? code} applied — you saved '
+                '${formatUsd(quote.discount)}!',
+            tone: AppNotificationTone.success,
+          );
+        case CouponStatus.notEligible:
+          AppNotification.show(
+            context,
+            message: 'That coupon is only valid on your first order.',
+            tone: AppNotificationTone.error,
+          );
+        case CouponStatus.invalid || CouponStatus.none:
+          AppNotification.show(
+            context,
+            message: 'That coupon code is not valid.',
+            tone: AppNotificationTone.error,
+          );
+      }
+    } on CloudFunctionException catch (error) {
+      if (!mounted) return;
       AppNotification.show(
         context,
-        message: 'That coupon code is not valid.',
+        message: error.message,
         tone: AppNotificationTone.error,
       );
+    } catch (_) {
+      if (!mounted) return;
+      AppNotification.show(
+        context,
+        message: 'The coupon could not be checked. Please try again.',
+        tone: AppNotificationTone.error,
+      );
+    } finally {
+      _checkingCoupon = false;
     }
   }
 
@@ -266,6 +319,7 @@ class _CartScreenState extends State<CartScreen> {
           serviceFee: _serviceFee,
           discount: _discount,
           couponCode: _couponCode,
+          orderService: _orderService,
           onOrderPlaced: () {
             if (!mounted) return;
             setState(() => _items.clear());

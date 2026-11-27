@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_loader.dart';
+import '../data/sample_menu.dart';
 import '../widgets/profile_page_header.dart';
 
 class ProfileOrdersScreen extends StatelessWidget {
@@ -1041,6 +1042,18 @@ class _DetailSection extends StatelessWidget {
   }
 }
 
+/// Server-written orders don't store an image path, so look the image up in
+/// the bundled menu by item id (older orders still carry `imageAsset`).
+String _orderItemImage(Map<String, dynamic> item) {
+  final stored = (item['imageAsset'] as String?)?.trim() ?? '';
+  if (stored.isNotEmpty) return stored;
+  final menuItemId = item['menuItemId'];
+  for (final menuItem in sampleMenu) {
+    if (menuItem.id == menuItemId) return menuItem.displayAssetPath;
+  }
+  return '';
+}
+
 class _OrderItemTile extends StatelessWidget {
   const _OrderItemTile({required this.item});
 
@@ -1051,7 +1064,7 @@ class _OrderItemTile extends StatelessWidget {
     final quantity = (item['quantity'] as num?)?.toInt() ?? 1;
     final itemTotal = (item['totalPrice'] as num?) ?? 0;
     final size = (item['size'] as String?)?.trim() ?? '';
-    final imageAsset = (item['imageAsset'] as String?)?.trim() ?? '';
+    final imageAsset = _orderItemImage(item);
     final addOns = ((item['addOns'] as List?) ?? const [])
         .map((value) => value.toString())
         .where((value) => value.trim().isNotEmpty)

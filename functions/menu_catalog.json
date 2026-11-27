@@ -1,0 +1,73 @@
+{
+  "currency": "usd",
+  "minimumSubtotalCents": 500,
+  "deliveryFeeCents": 150,
+  "serviceFeeRateBasisPoints": 500,
+  "coupons": {
+    "BURGER10": {"percentOff": 10, "firstOrderOnly": true}
+  },
+  "pattyChoiceBurgerIds": ["classic-smash", "firehouse", "cheese-burger"],
+  "sizes": {
+    "Pizzas": {"Small": 0, "Medium": 400, "Large": 700},
+    "BurgersPattyChoice": {"Single": 0, "Double": 250, "Triple": 450},
+    "Burgers": {"Regular": 0},
+    "Wraps": {"8 Inches": 0, "12 Inches": 300},
+    "Chicken": {"4 Pieces": 0, "8 Pieces": 350, "12 Pieces": 650},
+    "Sides": {"Regular": 0, "Large": 150},
+    "Drinks": {"Regular": 0, "Large": 150},
+    "Deals": {"Meal Deal": 0},
+    "default": {"Regular": 0, "Large": 150}
+  },
+  "pizzaCrusts": {"Pan": 0, "Thin & Crispy": 100, "Cheese Stuffed": 300},
+  "toppings": {
+    "Pizzas": {
+      "Fresh Mushrooms": 125,
+      "Mozzarella": 0,
+      "Red Onion": 0,
+      "Sliced Jalapeños": 100,
+      "Green Capsicum": 0
+    },
+    "Burgers": {
+      "Cheese Slice": 0,
+      "Fresh Tomatoes": 0,
+      "Crisp Lettuce": 0
+    }
+  },
+  "items": [
+    {"id": "classic-smash", "name": "Classic Smash", "category": "Burgers", "priceCents": 749},
+    {"id": "firehouse", "name": "Firehouse Burger", "category": "Burgers", "priceCents": 849},
+    {"id": "chicken-burger", "name": "Crispy Chicken Burger", "category": "Burgers", "priceCents": 649},
+    {"id": "fish-burger", "name": "Crispy Fish Burger", "category": "Burgers", "priceCents": 679},
+    {"id": "cheese-burger", "name": "Ultimate Cheeseburger", "category": "Burgers", "priceCents": 799},
+    {"id": "grilled-burger", "name": "Chargrilled Burger", "category": "Burgers", "priceCents": 779},
+    {"id": "krunch-burger", "name": "Krunch Burger", "category": "Burgers", "priceCents": 699},
+    {"id": "cheese-pizza", "name": "Classic Cheese Pizza", "category": "Pizzas", "priceCents": 1099},
+    {"id": "pepperoni-pizza", "name": "Pepperoni Pizza", "category": "Pizzas", "priceCents": 1249},
+    {"id": "fajita-pizza", "name": "Chicken Fajita Pizza", "category": "Pizzas", "priceCents": 1299},
+    {"id": "kabab-pizza", "name": "Kabab Crown Pizza", "category": "Pizzas", "priceCents": 1349},
+    {"id": "superduper-pizza", "name": "Super Duper Pizza", "category": "Pizzas", "priceCents": 1449},
+    {"id": "chef-special-pizza", "name": "Chef's Special Pizza", "category": "Pizzas", "priceCents": 1499},
+    {"id": "chicken-wrap", "name": "Crispy Chicken Wrap", "category": "Wraps", "priceCents": 599},
+    {"id": "beef-wrap", "name": "Smoky Beef Wrap", "category": "Wraps", "priceCents": 649},
+    {"id": "spicy-wings", "name": "Spicy Glazed Wings", "category": "Chicken", "priceCents": 749},
+    {"id": "crispy-wings", "name": "Crispy Chicken Wings", "category": "Chicken", "priceCents": 699},
+    {"id": "chicken-bites", "name": "Chicken Bites", "category": "Chicken", "priceCents": 549},
+    {"id": "nuggets", "name": "Golden Nuggets", "category": "Chicken", "priceCents": 499},
+    {"id": "loaded-fries", "name": "Loaded Fries", "category": "Sides", "priceCents": 499},
+    {"id": "fries", "name": "Signature Fries", "category": "Sides", "priceCents": 299},
+    {"id": "cola", "name": "Classic Cola", "category": "Drinks", "priceCents": 149},
+    {"id": "sprite", "name": "Lemon-Lime Sprite", "category": "Drinks", "priceCents": 149},
+    {"id": "oreo-shake", "name": "Oreo Shake", "category": "Drinks", "priceCents": 449},
+    {"id": "vanilla-frappe", "name": "Vanilla Cloud Frappe", "category": "Drinks", "priceCents": 429},
+    {"id": "chocolate-frappe", "name": "Chocolate Frappe", "category": "Drinks", "priceCents": 479},
+    {"id": "strawberry-frappe", "name": "Strawberry Frappe", "category": "Drinks", "priceCents": 459},
+    {"id": "brownie", "name": "Fudge Brownie", "category": "Desserts", "priceCents": 349},
+    {"id": "cheesecake", "name": "New York Cheesecake", "category": "Desserts", "priceCents": 449},
+    {"id": "loaded-cake", "name": "Loaded Chocolate Cake", "category": "Desserts", "priceCents": 499},
+    {"id": "tiramisu", "name": "Classic Tiramisu", "category": "Desserts", "priceCents": 479},
+    {"id": "wow-pizza-deal", "name": "WOW Pizza Deal", "category": "Deals", "priceCents": 2499},
+    {"id": "wow-burger-deal", "name": "WOW Burger Deal", "category": "Deals", "priceCents": 2699},
+    {"id": "family-box", "name": "Family Feast", "category": "Deals", "priceCents": 2799},
+    {"id": "couple-deal", "name": "Duo Deal", "category": "Deals", "priceCents": 1499}
+  ]
+}

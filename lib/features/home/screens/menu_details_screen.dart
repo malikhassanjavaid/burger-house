@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 
 import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_back_button.dart';
+import '../data/menu_pricing.dart';
 import '../models/cart_item.dart';
 import '../models/menu_item.dart';
 
@@ -30,12 +31,6 @@ class MenuDetailsScreen extends StatefulWidget {
 }
 
 class _MenuDetailsScreenState extends State<MenuDetailsScreen> {
-  static const _pattyChoiceBurgerIds = {
-    'classic-smash',
-    'firehouse',
-    'cheese-burger',
-  };
-
   late int _quantity;
   late String _size;
   late String _crust;
@@ -45,56 +40,22 @@ class _MenuDetailsScreenState extends State<MenuDetailsScreen> {
   final Set<String> _extras = {};
   final Set<String> _removedDefaults = {};
 
-  bool get _supportsPattyChoice =>
-      widget.item.category == 'Burgers' &&
-      _pattyChoiceBurgerIds.contains(widget.item.id);
+  bool get _supportsPattyChoice => MenuPricing.supportsPattyChoice(widget.item);
 
-  Map<String, double> get _sizes => switch (widget.item.category) {
-    'Pizzas' => const {'Small': 0, 'Medium': 4, 'Large': 7},
-    'Burgers' =>
-      _supportsPattyChoice
-          ? const {'Single': 0, 'Double': 2.5, 'Triple': 4.5}
-          : const {'Regular': 0},
-    'Wraps' => const {'8 Inches': 0, '12 Inches': 3},
-    'Chicken' => const {'4 Pieces': 0, '8 Pieces': 3.5, '12 Pieces': 6.5},
-    'Sides' => const {'Regular': 0, 'Large': 1.5},
-    'Drinks' => const {'Regular': 0, 'Large': 1.5},
-    'Deals' => const {'Meal Deal': 0},
-    _ => const {'Regular': 0, 'Large': 1.5},
-  };
+  Map<String, double> get _sizes => MenuPricing.sizesFor(widget.item);
 
-  Map<String, double> get _crusts => widget.item.category == 'Pizzas'
-      ? const {'Pan': 0, 'Thin & Crispy': 1, 'Cheese Stuffed': 3}
-      : const {'Classic': 0, 'Toasted': .75};
+  Map<String, double> get _crusts => MenuPricing.crustsFor(widget.item);
 
-  Map<String, double> get _toppings => switch (widget.item.category) {
-    'Pizzas' => const {
-      'Fresh Mushrooms': 1.25,
-      'Mozzarella': 0,
-      'Red Onion': 0,
-      'Sliced Jalapeños': 1,
-      'Green Capsicum': 0,
-    },
-    'Burgers' => const {
-      'Cheese Slice': 0,
-      'Fresh Tomatoes': 0,
-      'Crisp Lettuce': 0,
-    },
-    'Wraps' => const {
-      'Fresh Cut Onions': 0,
-      'Cheddar Cheese': 0,
-      'Jalapenos': .75,
-    },
-    _ => const {'Extra serving': 1, 'Fresh herbs': .5},
-  };
+  Map<String, double> get _toppings => MenuPricing.toppingsFor(widget.item);
 
-  double get _unitPrice =>
-      widget.item.price +
-      (_sizes[_size] ?? 0) +
-      (_crusts[_crust] ?? 0) +
-      _extras.fold(0, (sum, name) {
-        return sum + (_toppings[name] ?? 0);
-      });
+  double get _unitPrice {
+    final price =
+        widget.item.price +
+        (_sizes[_size] ?? 0) +
+        (_crusts[_crust] ?? 0) +
+        _extras.fold<double>(0, (sum, name) => sum + (_toppings[name] ?? 0));
+    return (price * 100).round() / 100;
+  }
 
   @override
   void initState() {

@@ -6,7 +6,7 @@ import '../../../core/widgets/app_back_button.dart';
 import '../../../core/widgets/app_bottom_action_bar.dart';
 import '../../../core/widgets/app_notification.dart';
 import '../../../core/widgets/app_loader.dart';
-import '../models/fulfillment_method.dart';
+import '../services/order_service.dart';
 import '../services/stripe_payment_service.dart';
 import '../widgets/add_card_preview.dart';
 import '../widgets/add_card_preview_surface.dart';
@@ -15,11 +15,18 @@ class StripeCardPaymentScreen extends StatefulWidget {
   const StripeCardPaymentScreen({
     super.key,
     required this.amount,
-    required this.fulfillmentMethod,
+    required this.cart,
+    this.expectedAmountCents,
   });
 
+  /// The total shown to the customer on this screen.
   final double amount;
-  final FulfillmentMethod fulfillmentMethod;
+
+  /// The cart to pay for. The server prices it and charges that amount.
+  final OrderCart cart;
+
+  /// When set, the payment is stopped if the server's price differs.
+  final int? expectedAmountCents;
 
   @override
   State<StripeCardPaymentScreen> createState() =>
@@ -60,8 +67,8 @@ class _StripeCardPaymentScreenState extends State<StripeCardPaymentScreen> {
     setState(() => _loading = true);
     try {
       final result = await _paymentService.payWithCard(
-        amount: widget.amount,
-        fulfillmentMethod: widget.fulfillmentMethod,
+        cart: widget.cart,
+        expectedAmountCents: widget.expectedAmountCents,
         cardholderName: _nameController.text,
       );
       if (!mounted) return;

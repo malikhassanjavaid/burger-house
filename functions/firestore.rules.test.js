@@ -90,21 +90,57 @@ test("private orders require ownership and a verified phone claim", async () => 
     phone_number: "+923009999999",
   }).firestore();
 
-  await assertSucceeds(addDoc(
-    collection(verified, "orders"),
-    validCashOrder("customer-1"),
-  ));
-  await assertFails(addDoc(
-    collection(unverified, "orders"),
-    validCashOrder("customer-1"),
-  ));
-
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), "orders/order-2"),
       validCashOrder("customer-2"));
   });
   await assertFails(getDoc(doc(verified, "orders/order-2")));
+  await assertFails(getDoc(doc(unverified, "orders/order-2")));
   await assertSucceeds(getDoc(doc(other, "orders/order-2")));
+});
+
+test("clients can never create or change orders, even with valid totals", async () => {
+  const verified = testEnv.authenticatedContext("customer-1", {
+    phone_number: "+923001234567",
+  }).firestore();
+
+  // A well-formed order is still rejected: only placeOrder may write orders.
+  await assertFails(addDoc(
+    collection(verified, "orders"),
+    validCashOrder("customer-1"),
+  ));
+  // The old attack: a tiny total that still "adds up".
+  await assertFails(setDoc(doc(verified, "orders/cheap"), {
+    ...validCashOrder("customer-1"),
+    subtotal: 5,
+    deliveryFee: 0,
+    serviceFee: 0,
+    discount: 4.5,
+    total: 0.5,
+  }));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "orders/order-1"),
+      validCashOrder("customer-1"));
+  });
+  await assertFails(setDoc(doc(verified, "orders/order-1"), {
+    ...validCashOrder("customer-1"),
+    total: 0.5,
+  }));
+});
+
+test("checkouts, payments and coupon redemptions are server-only", async () => {
+  const verified = testEnv.authenticatedContext("customer-1", {
+    phone_number: "+923001234567",
+  }).firestore();
+  for (const path of [
+    "checkouts/customer-1_key",
+    "stripePayments/pi_123",
+    "couponRedemptions/customer-1_BURGER10",
+  ]) {
+    await assertFails(setDoc(doc(verified, path), {customerId: "customer-1"}));
+    await assertFails(getDoc(doc(verified, path)));
+  }
 });
 
 test("signed-out clients still cannot access private customer data", async () => {

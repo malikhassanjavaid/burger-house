@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../data/menu_pricing.dart';
 import '../data/sample_menu.dart';
 import '../models/cart_item.dart';
 import '../models/fulfillment_method.dart';
@@ -134,23 +135,27 @@ List<CartItem> _cartItemsFromRaw(
     final menuItem = menuById[map['menuItemId']];
     if (menuItem == null) continue;
     final quantity = (map['quantity'] as num?)?.toInt() ?? 0;
-    final unitPrice = (map['unitPrice'] as num?)?.toDouble();
-    if (quantity < 1 || unitPrice == null || unitPrice < 0) continue;
+    if (quantity < 1) continue;
+    final storedSize = (map['size'] as String?)?.trim() ?? '';
+    final size = storedSize.isNotEmpty
+        ? storedSize
+        : MenuPricing.sizesFor(menuItem).keys.first;
+    final addOns =
+        (map['addOns'] as List?)
+            ?.whereType<String>()
+            .map((value) => value.trim())
+            .where((value) => value.isNotEmpty)
+            .toList() ??
+        const <String>[];
     cartItems.add(
       CartItem(
         menuItem: menuItem,
         quantity: quantity,
-        unitPrice: unitPrice,
-        size: (map['size'] as String?)?.trim().isNotEmpty == true
-            ? (map['size'] as String).trim()
-            : 'Regular',
-        addOns:
-            (map['addOns'] as List?)
-                ?.whereType<String>()
-                .map((value) => value.trim())
-                .where((value) => value.isNotEmpty)
-                .toList() ??
-            const [],
+        // The saved draft lives in a customer-writable document, so its
+        // stored price is never trusted; it is recalculated from the menu.
+        unitPrice: MenuPricing.unitPrice(menuItem, size, addOns),
+        size: size,
+        addOns: addOns,
         instructions: (map['instructions'] as String?)?.trim() ?? '',
       ),
     );

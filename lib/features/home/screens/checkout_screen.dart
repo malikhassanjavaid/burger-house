@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/services/cloud_functions_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_back_button.dart';
@@ -61,6 +62,7 @@ class CheckoutScreen extends StatefulWidget {
     this.couponCode,
     this.initialPhoneNumber = '',
     this.profileLoader,
+    this.orderService,
   });
 
   final List<CartItem> items;
@@ -76,6 +78,9 @@ class CheckoutScreen extends StatefulWidget {
   final String initialPhoneNumber;
   final CheckoutProfileLoader? profileLoader;
 
+  /// Prices and places the order on the server. Injected in tests.
+  final OrderService? orderService;
+
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
 }
@@ -85,7 +90,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
-  final _orderService = OrderService();
+  late final OrderService _orderService = widget.orderService ?? OrderService();
 
   PaymentMethod? _paymentMethod;
   StripePaymentResult? _completedCardPayment;
@@ -94,10 +99,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isLoadingProfile = true;
   bool _savePhoneToAccount = true;
 
-  double get _subtotal =>
-      widget.items.fold(0, (total, item) => total + item.totalPrice);
-  double get _total =>
-      _subtotal + widget.deliveryFee + widget.serviceFee - widget.discount;
+  /// The server-calculated price. Until it loads, the cart estimate is shown.
+  OrderQuote? _quote;
+
+  OrderCart get _cart => OrderCart(
+    items: widget.items,
+    fulfillmentMethod: widget.fulfillmentMethod,
+    couponCode: widget.couponCode,
+  );
+
+  double get _estimatedTotal =>
+      widget.items.fold<double>(0, (total, item) => total + item.totalPrice) +
+      widget.deliveryFee +
+      widget.serviceFee -
+      widget.discount;
+  double get _total => _quote?.total ?? _estimatedTotal;
 
   @override
   void initState() {
@@ -111,6 +127,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _addressController.text = widget.initialAddress;
     _deliveryLocation = widget.initialLocation;
     _loadProfileDetails();
+    _loadQuote();
+  }
+
+  Future<void> _loadQuote() async {
+    try {
+      final quote = await _orderService.quote(_cart);
+      if (!mounted) return;
+      setState(() => _quote = quote);
+      if (widget.couponCode != null &&
+          quote.couponStatus != CouponStatus.applied) {
+        AppNotification.show(
+          context,
+          message: quote.couponStatus == CouponStatus.notEligible
+              ? 'Coupon ${widget.couponCode} is only valid on your first order.'
+              : 'Coupon ${widget.couponCode} is no longer valid.',
+          tone: AppNotificationTone.error,
+        );
+      }
+    } catch (_) {
+      // Keep showing the cart estimate. The server still prices the order
+      // when it is placed, and card payments show the server amount.
+    }
   }
 
   @override
@@ -296,7 +334,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         MaterialPageRoute(
           builder: (_) => StripeCardPaymentScreen(
             amount: _total,
-            fulfillmentMethod: widget.fulfillmentMethod,
+            cart: _cart,
+            expectedAmountCents: _quote?.totalCents,
           ),
         ),
       );
@@ -307,29 +346,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     setState(() => _isPlacingOrder = true);
     try {
       await _saveContactDetails();
+    } catch (_) {
+      // Saving the profile is a convenience; it must not block the order.
+    }
+    if (!mounted) return;
+
+    final isCard = _paymentMethod == PaymentMethod.card;
+    try {
       final order = await _orderService.placeOrder(
         PlaceOrderRequest(
-          items: widget.items,
+          cart: _cart,
           receiverName: _receiverName,
           phone: _phoneController.text.trim(),
-          fulfillmentMethod: widget.fulfillmentMethod,
           deliveryAddress: widget.fulfillmentMethod.isPickup
               ? '${HungrySpotPickup.storeName}, ${HungrySpotPickup.address}'
               : _addressController.text.trim(),
-          landmark: '',
-          deliveryNotes: '',
           paymentMethod: _paymentMethod!.valueFor(widget.fulfillmentMethod),
-          paymentStatus: _paymentMethod == PaymentMethod.card
-              ? 'paid'
-              : 'pending',
           paymentIntentId: _completedCardPayment?.paymentIntentId,
-          paymentAmountCents: _completedCardPayment?.amountCents,
-          subtotal: _subtotal,
-          deliveryFee: widget.deliveryFee,
-          serviceFee: widget.serviceFee,
-          discount: widget.discount,
-          couponCode: widget.couponCode,
-          total: _total,
+          expectedTotalCents: isCard ? null : _quote?.totalCents,
         ),
       );
 
@@ -342,26 +376,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         (route) => route.isFirst,
       );
-    } on FirebaseException catch (error) {
+    } on CloudFunctionException catch (error) {
       if (!mounted) return;
       setState(() => _isPlacingOrder = false);
-      final message = error.code == 'permission-denied'
-          ? 'Firestore rules do not allow this order yet.'
-          : error.message ?? 'Firebase could not place the order.';
-      AppNotification.show(
-        context,
-        message: message,
-        tone: AppNotificationTone.error,
-      );
+      if (error.code == 'aborted') _loadQuote();
+      _showOrderError(error.message, cardPaid: _completedCardPayment != null);
     } catch (_) {
       if (!mounted) return;
       setState(() => _isPlacingOrder = false);
-      AppNotification.show(
-        context,
-        message: 'The order could not be placed. Please try again.',
-        tone: AppNotificationTone.error,
+      _showOrderError(
+        'The order could not be placed. Please try again.',
+        cardPaid: _completedCardPayment != null,
       );
     }
+  }
+
+  void _showOrderError(String message, {required bool cardPaid}) {
+    AppNotification.show(
+      context,
+      // A paid card order can be retried safely: the server uses the payment
+      // id as the order id, so the customer is never charged twice.
+      message: cardPaid
+          ? 'Your payment went through, but the order could not be '
+                'confirmed yet. Tap the button again to retry.'
+          : message,
+      tone: AppNotificationTone.error,
+    );
   }
 
   @override

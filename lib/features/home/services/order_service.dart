@@ -1,47 +1,130 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-
+import '../../../core/services/cloud_functions_client.dart';
 import '../models/cart_item.dart';
 import '../models/fulfillment_method.dart';
 
-class PlaceOrderRequest {
-  const PlaceOrderRequest({
+/// What the customer wants to order. It deliberately carries no prices: the
+/// server prices every order from its own menu.
+class OrderCart {
+  const OrderCart({
     required this.items,
-    required this.receiverName,
-    required this.phone,
-    this.fulfillmentMethod = FulfillmentMethod.delivery,
-    required this.deliveryAddress,
-    required this.landmark,
-    required this.deliveryNotes,
-    required this.paymentMethod,
-    this.paymentStatus = 'pending',
-    this.paymentIntentId,
-    this.paymentAmountCents,
-    required this.subtotal,
-    required this.deliveryFee,
-    required this.serviceFee,
-    required this.discount,
-    required this.total,
+    required this.fulfillmentMethod,
     this.couponCode,
   });
 
   final List<CartItem> items;
+  final FulfillmentMethod fulfillmentMethod;
+  final String? couponCode;
+
+  Map<String, dynamic> toPayload() => {
+    'fulfillmentMethod': fulfillmentMethod.firestoreValue,
+    if (couponCode != null) 'couponCode': couponCode,
+    'items': [
+      for (final item in items)
+        {
+          'menuItemId': item.menuItem.id,
+          'quantity': item.quantity,
+          'size': item.size,
+          'addOns': item.addOns,
+          'instructions': item.instructions,
+        },
+    ],
+  };
+}
+
+/// Coupon outcome reported by the server.
+enum CouponStatus { none, applied, invalid, notEligible }
+
+/// Server-calculated prices for a cart. All amounts are integer cents.
+class OrderQuote {
+  const OrderQuote({
+    required this.subtotalCents,
+    required this.deliveryFeeCents,
+    required this.serviceFeeCents,
+    required this.discountCents,
+    required this.totalCents,
+    this.couponCode,
+    this.couponStatus = CouponStatus.none,
+    this.meetsMinimum = true,
+  });
+
+  factory OrderQuote.fromMap(Map<String, dynamic> map) {
+    int cents(String key) => (map[key] as num?)?.toInt() ?? 0;
+    return OrderQuote(
+      subtotalCents: cents('subtotalCents'),
+      deliveryFeeCents: cents('deliveryFeeCents'),
+      serviceFeeCents: cents('serviceFeeCents'),
+      discountCents: cents('discountCents'),
+      totalCents: cents('totalCents'),
+      couponCode: map['couponCode'] as String?,
+      couponStatus: switch (map['couponStatus']) {
+        'applied' => CouponStatus.applied,
+        'invalid' => CouponStatus.invalid,
+        'not_eligible' => CouponStatus.notEligible,
+        _ => CouponStatus.none,
+      },
+      meetsMinimum: map['meetsMinimum'] as bool? ?? true,
+    );
+  }
+
+  final int subtotalCents;
+  final int deliveryFeeCents;
+  final int serviceFeeCents;
+  final int discountCents;
+  final int totalCents;
+  final String? couponCode;
+  final CouponStatus couponStatus;
+  final bool meetsMinimum;
+
+  double get subtotal => subtotalCents / 100;
+  double get deliveryFee => deliveryFeeCents / 100;
+  double get serviceFee => serviceFeeCents / 100;
+  double get discount => discountCents / 100;
+  double get total => totalCents / 100;
+}
+
+class PlaceOrderRequest {
+  const PlaceOrderRequest({
+    required this.cart,
+    required this.receiverName,
+    required this.phone,
+    required this.deliveryAddress,
+    this.landmark = '',
+    this.deliveryNotes = '',
+    required this.paymentMethod,
+    this.paymentIntentId,
+    this.expectedTotalCents,
+  });
+
+  final OrderCart cart;
   final String receiverName;
   final String phone;
-  final FulfillmentMethod fulfillmentMethod;
   final String deliveryAddress;
   final String landmark;
   final String deliveryNotes;
+
+  /// `cash_on_delivery` or `card_payment`.
   final String paymentMethod;
-  final String paymentStatus;
+
+  /// The succeeded Stripe PaymentIntent for card orders.
   final String? paymentIntentId;
-  final int? paymentAmountCents;
-  final double subtotal;
-  final double deliveryFee;
-  final double serviceFee;
-  final double discount;
-  final double total;
-  final String? couponCode;
+
+  /// The total the customer saw. The server rejects a cash order if its own
+  /// price differs, so customers are never surprised at the door.
+  final int? expectedTotalCents;
+
+  Map<String, dynamic> toPayload() => {
+    'paymentMethod': paymentMethod,
+    if (paymentIntentId != null) 'paymentIntentId': paymentIntentId,
+    if (expectedTotalCents != null) 'expectedTotalCents': expectedTotalCents,
+    'cart': cart.toPayload(),
+    'contact': {
+      'receiverName': receiverName,
+      'phone': phone,
+      'deliveryAddress': deliveryAddress,
+      'landmark': landmark,
+      'deliveryNotes': deliveryNotes,
+    },
+  };
 }
 
 class PlacedOrder {
@@ -68,127 +151,40 @@ class PlacedOrder {
   final String pickupInstructions;
 }
 
-/// Creates an order and clears the customer's draft cart in one batch.
+/// Prices carts and places orders through Cloud Functions.
+///
+/// Orders can no longer be written from the app: the server calculates every
+/// amount, creates the order and clears the customer's cart.
 class OrderService {
-  OrderService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _firestore = firestore ?? FirebaseFirestore.instance;
+  OrderService({CloudFunctionsClient? functions})
+    : _functions = functions ?? CloudFunctionsClient();
 
-  final FirebaseAuth _auth;
-  final FirebaseFirestore _firestore;
+  final CloudFunctionsClient _functions;
+
+  Future<OrderQuote> quote(OrderCart cart) async {
+    final data = await _functions.call('quoteOrder', {
+      'cart': cart.toPayload(),
+    });
+    return OrderQuote.fromMap(data);
+  }
 
   Future<PlacedOrder> placeOrder(PlaceOrderRequest request) async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      throw FirebaseAuthException(
-        code: 'not-authenticated',
-        message: 'Please sign in again before placing your order.',
-      );
-    }
-    if (request.items.isEmpty) {
+    if (request.cart.items.isEmpty) {
       throw StateError('An order must contain at least one item.');
     }
-
-    const etaMinMinutes = 30;
-    const etaMaxMinutes = 40;
-    final now = DateTime.now().toUtc();
-    final orderReference = _firestore.collection('orders').doc();
-    final shortId = orderReference.id.length > 7
-        ? orderReference.id.substring(orderReference.id.length - 7)
-        : orderReference.id;
-    final orderNumber = 'HS-${shortId.toUpperCase()}';
-    final batch = _firestore.batch();
-
-    batch.set(orderReference, {
-      'orderNumber': orderNumber,
-      'customerId': user.uid,
-      'customerEmail': user.email,
-      'receiverName': request.receiverName,
-      'phone': request.phone,
-      'fulfillmentMethod': request.fulfillmentMethod.firestoreValue,
-      'deliveryAddress': request.deliveryAddress,
-      if (request.fulfillmentMethod.isPickup) ...{
-        'pickupStoreName': HungrySpotPickup.storeName,
-        'pickupAddress': HungrySpotPickup.address,
-        'pickupInstructions': HungrySpotPickup.instructions,
-      },
-      'landmark': request.landmark,
-      'deliveryNotes': request.deliveryNotes,
-      'paymentMethod': request.paymentMethod,
-      'paymentStatus': request.paymentStatus,
-      if (request.paymentIntentId != null)
-        'paymentIntentId': request.paymentIntentId,
-      if (request.paymentAmountCents != null)
-        'paymentAmountCents': request.paymentAmountCents,
-      'status': 'placed',
-      'subtotal': request.subtotal,
-      'deliveryFee': request.deliveryFee,
-      'serviceFee': request.serviceFee,
-      'discount': request.discount,
-      'couponCode': request.couponCode,
-      'total': request.total,
-      'etaMinMinutes': etaMinMinutes,
-      'etaMaxMinutes': etaMaxMinutes,
-      if (request.fulfillmentMethod.isPickup)
-        'estimatedReadyAt': Timestamp.fromDate(
-          now.add(const Duration(minutes: 35)),
-        )
-      else
-        'estimatedDeliveryAt': Timestamp.fromDate(
-          now.add(const Duration(minutes: 35)),
-        ),
-      'items': request.items
-          .map(
-            (item) => {
-              'menuItemId': item.menuItem.id,
-              'name': item.menuItem.name,
-              'imageAsset': item.menuItem.displayAssetPath,
-              'quantity': item.quantity,
-              'unitPrice': item.unitPrice,
-              'totalPrice': item.totalPrice,
-              'size': item.size,
-              'addOns': item.addOns,
-              'instructions': item.instructions,
-            },
-          )
-          .toList(growable: false),
-      'createdAt': FieldValue.serverTimestamp(),
-      'createdAtClient': Timestamp.fromDate(now),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-
-    final userCartUpdate = <String, dynamic>{
-      request.fulfillmentMethod.isPickup
-              ? 'pickupCartItems'
-              : 'deliveryCartItems':
-          const <Map<String, dynamic>>[],
-      request.fulfillmentMethod.isPickup
-              ? 'pickupCartUpdatedAt'
-              : 'deliveryCartUpdatedAt':
-          FieldValue.serverTimestamp(),
-      'lastOrderId': orderReference.id,
-      'lastOrderAt': FieldValue.serverTimestamp(),
-    };
-    if (!request.fulfillmentMethod.isPickup) {
-      userCartUpdate['cartItems'] = const <Map<String, dynamic>>[];
-      userCartUpdate['cartUpdatedAt'] = FieldValue.serverTimestamp();
-    }
-    batch.set(
-      _firestore.collection('users').doc(user.uid),
-      userCartUpdate,
-      SetOptions(merge: true),
-    );
-
-    await batch.commit();
-
+    final data = await _functions.call('placeOrder', request.toPayload());
+    final fulfillmentMethod = data['fulfillmentMethod'] == 'pickup'
+        ? FulfillmentMethod.pickup
+        : FulfillmentMethod.delivery;
     return PlacedOrder(
-      id: orderReference.id,
-      orderNumber: orderNumber,
-      etaMinMinutes: etaMinMinutes,
-      etaMaxMinutes: etaMaxMinutes,
-      deliveryAddress: request.deliveryAddress,
-      total: request.total,
-      fulfillmentMethod: request.fulfillmentMethod,
+      id: data['orderId'] as String,
+      orderNumber: data['orderNumber'] as String,
+      etaMinMinutes: (data['etaMinMinutes'] as num?)?.toInt() ?? 30,
+      etaMaxMinutes: (data['etaMaxMinutes'] as num?)?.toInt() ?? 40,
+      deliveryAddress:
+          data['deliveryAddress'] as String? ?? request.deliveryAddress,
+      total: ((data['totalCents'] as num?)?.toInt() ?? 0) / 100,
+      fulfillmentMethod: fulfillmentMethod,
     );
   }
 }
