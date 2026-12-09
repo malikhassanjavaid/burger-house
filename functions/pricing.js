@@ -161,9 +161,15 @@ function priceCart(cart, {couponEligible = false} = {}) {
   const items = cart.items.map(priceLine);
   const subtotalCents = items.reduce((sum, line) => sum + line.totalPriceCents, 0);
 
+  const deliveryFeeCents = fulfillmentMethod === "delivery" ?
+    catalog.deliveryFeeCents :
+    0;
+
+  // Coupons are either a percentage off the food subtotal or free delivery.
   const requestedCoupon = normalizeCoupon(cart.couponCode);
   let couponCode = null;
   let couponStatus = "none";
+  let couponKind = null;
   let discountCents = 0;
   if (requestedCoupon) {
     const coupon = catalog.coupons[requestedCoupon];
@@ -171,16 +177,17 @@ function priceCart(cart, {couponEligible = false} = {}) {
       couponStatus = "invalid";
     } else if (coupon.firstOrderOnly && !couponEligible) {
       couponStatus = "not_eligible";
+    } else if (coupon.freeDelivery && fulfillmentMethod !== "delivery") {
+      couponStatus = "not_applicable";
     } else {
       couponStatus = "applied";
       couponCode = requestedCoupon;
-      discountCents = Math.round(subtotalCents * coupon.percentOff / 100);
+      couponKind = coupon.freeDelivery ? "free_delivery" : "percent";
+      discountCents = coupon.freeDelivery ?
+        deliveryFeeCents :
+        Math.round(subtotalCents * coupon.percentOff / 100);
     }
   }
-
-  const deliveryFeeCents = fulfillmentMethod === "delivery" ?
-    catalog.deliveryFeeCents :
-    0;
   const serviceFeeCents = Math.round(
     subtotalCents * catalog.serviceFeeRateBasisPoints / 10000,
   );
@@ -198,6 +205,7 @@ function priceCart(cart, {couponEligible = false} = {}) {
     totalCents,
     couponCode,
     couponStatus,
+    couponKind,
     meetsMinimum: subtotalCents >= catalog.minimumSubtotalCents,
     minimumSubtotalCents: catalog.minimumSubtotalCents,
   };

@@ -43,6 +43,7 @@ function quoteResponse(quote) {
     totalCents: quote.totalCents,
     couponCode: quote.couponCode,
     couponStatus: quote.couponStatus,
+    couponKind: quote.couponKind,
     meetsMinimum: quote.meetsMinimum,
     minimumSubtotalCents: quote.minimumSubtotalCents,
   };
@@ -58,6 +59,12 @@ function assertOrderable(quote) {
   }
   if (quote.couponStatus === "invalid") {
     throw new HttpsError("failed-precondition", "That coupon code is not valid.");
+  }
+  if (quote.couponStatus === "not_applicable") {
+    throw new HttpsError(
+      "failed-precondition",
+      "That code is for delivery orders only.",
+    );
   }
   if (quote.couponStatus === "not_eligible") {
     throw new HttpsError(
@@ -329,7 +336,7 @@ function createHandlers({db, auth, stripe}) {
             orderId: orderRef.id,
             verifiedAt: serverTimestamp(),
           }, {merge: true});
-          if (quote.couponCode) {
+          if (requestsFirstOrderCoupon({couponCode: quote.couponCode})) {
             tx.set(couponRedemptionRef(uid, quote.couponCode), {
               customerId: uid,
               couponCode: quote.couponCode,
@@ -385,7 +392,7 @@ function createHandlers({db, auth, stripe}) {
             return placedOrderResponse(orderRef.id, existing.data());
           }
         }
-        if (quote.couponCode) {
+        if (requestsFirstOrderCoupon({couponCode: quote.couponCode})) {
           // Re-check inside the transaction so two simultaneous orders can't
           // both use a first-order coupon.
           const redemptionRef = couponRedemptionRef(uid, quote.couponCode);

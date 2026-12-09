@@ -4,7 +4,9 @@
   "deliveryFeeCents": 150,
   "serviceFeeRateBasisPoints": 500,
   "coupons": {
-    "BURGER10": {"percentOff": 10, "firstOrderOnly": true}
+    "BURGER10": {"percentOff": 10, "firstOrderOnly": true},
+    "HUNGRY10": {"percentOff": 10},
+    "HUNGRYFD": {"freeDelivery": true}
   },
   "pattyChoiceBurgerIds": ["classic-smash", "firehouse", "cheese-burger"],
   "sizes": {

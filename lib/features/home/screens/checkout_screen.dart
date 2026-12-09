@@ -148,9 +148,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           quote.couponStatus != CouponStatus.applied) {
         AppNotification.show(
           context,
-          message: quote.couponStatus == CouponStatus.notEligible
-              ? 'Coupon ${widget.couponCode} is only valid on your first order.'
-              : 'Coupon ${widget.couponCode} is no longer valid.',
+          message: switch (quote.couponStatus) {
+            CouponStatus.notEligible =>
+              'Coupon ${widget.couponCode} is only valid on your first order.',
+            CouponStatus.notApplicable =>
+              'Coupon ${widget.couponCode} is for delivery orders only.',
+            _ => 'Coupon ${widget.couponCode} is no longer valid.',
+          },
           tone: AppNotificationTone.error,
         );
       }

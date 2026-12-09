@@ -9,9 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Stands in for the quoteOrder Cloud Function.
 class _FakeOrderService extends OrderService {
-  _FakeOrderService(this.status);
+  _FakeOrderService(this.status, {this.freeDelivery = false});
 
   final CouponStatus status;
+  final bool freeDelivery;
   final requestedCodes = <String?>[];
 
   @override
@@ -26,6 +27,7 @@ class _FakeOrderService extends OrderService {
       totalCents: applied ? 861 : 936,
       couponCode: applied ? cart.couponCode : null,
       couponStatus: status,
+      couponFreeDelivery: freeDelivery,
     );
   }
 }
@@ -108,6 +110,19 @@ void main() {
       find.text('That coupon is only valid on your first order.'),
       findsOneWidget,
     );
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a free-delivery code says so instead of a saving', (
+    tester,
+  ) async {
+    final service = _FakeOrderService(CouponStatus.applied, freeDelivery: true);
+    await applyCoupon(tester, service, 'hungryfd');
+
+    expect(service.requestedCodes, ['HUNGRYFD']);
+    expect(find.text('HUNGRYFD applied — free delivery!'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
     expect(tester.takeException(), isNull);

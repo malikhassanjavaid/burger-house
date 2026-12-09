@@ -195,3 +195,29 @@ test("order documents store server amounts in cents and dollars", () => {
   assert.deepEqual(cleared.deliveryCartItems, []);
   assert.deepEqual(cleared.cartItems, []);
 });
+
+test("HUNGRY10 gives 10% off for any customer, any time", () => {
+  const items = [{menuItemId: "cheese-pizza", quantity: 1, size: "Small", addOns: ["Pan crust"]}];
+  const returning = priceCart(cart(items, {couponCode: "hungry10"}), {couponEligible: false});
+  assert.equal(returning.couponStatus, "applied");
+  assert.equal(returning.couponKind, "percent");
+  assert.equal(returning.discountCents, 110);
+  assert.equal(requestsFirstOrderCoupon(cart(items, {couponCode: "HUNGRY10"})), false);
+});
+
+test("HUNGRYFD removes the delivery fee and only works for delivery", () => {
+  const items = [{menuItemId: "fries", quantity: 2, size: "Regular"}];
+  const delivery = priceCart(cart(items, {couponCode: "HUNGRYFD"}));
+  assert.equal(delivery.couponStatus, "applied");
+  assert.equal(delivery.couponKind, "free_delivery");
+  assert.equal(delivery.discountCents, delivery.deliveryFeeCents);
+  assert.equal(delivery.totalCents, delivery.subtotalCents + delivery.serviceFeeCents);
+
+  const pickup = priceCart({
+    fulfillmentMethod: "pickup",
+    items,
+    couponCode: "HUNGRYFD",
+  });
+  assert.equal(pickup.couponStatus, "not_applicable");
+  assert.equal(pickup.discountCents, 0);
+});

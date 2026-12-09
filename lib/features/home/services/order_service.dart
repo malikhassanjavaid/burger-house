@@ -32,7 +32,7 @@ class OrderCart {
 }
 
 /// Coupon outcome reported by the server.
-enum CouponStatus { none, applied, invalid, notEligible }
+enum CouponStatus { none, applied, invalid, notEligible, notApplicable }
 
 /// Server-calculated prices for a cart. All amounts are integer cents.
 class OrderQuote {
@@ -46,6 +46,7 @@ class OrderQuote {
     this.couponStatus = CouponStatus.none,
     this.meetsMinimum = true,
     this.lineTotalsCents = const [],
+    this.couponFreeDelivery = false,
   });
 
   factory OrderQuote.fromMap(Map<String, dynamic> map) {
@@ -61,9 +62,11 @@ class OrderQuote {
         'applied' => CouponStatus.applied,
         'invalid' => CouponStatus.invalid,
         'not_eligible' => CouponStatus.notEligible,
+        'not_applicable' => CouponStatus.notApplicable,
         _ => CouponStatus.none,
       },
       meetsMinimum: map['meetsMinimum'] as bool? ?? true,
+      couponFreeDelivery: map['couponKind'] == 'free_delivery',
       lineTotalsCents: [
         for (final line in (map['items'] as List?) ?? const [])
           if (line is Map) (line['totalPriceCents'] as num?)?.toInt() ?? 0,
@@ -82,6 +85,10 @@ class OrderQuote {
 
   /// The server price of each cart line, in the same order as the cart.
   final List<int> lineTotalsCents;
+
+  /// Whether the applied coupon waives the delivery fee (rather than taking
+  /// a percentage off the food).
+  final bool couponFreeDelivery;
 
   double get subtotal => subtotalCents / 100;
   double get deliveryFee => deliveryFeeCents / 100;

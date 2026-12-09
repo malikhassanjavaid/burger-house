@@ -56,13 +56,18 @@ class _CartScreenState extends State<CartScreen> {
   late List<MenuItem> _recommendations;
   String _deliveryNotes = '';
   String? _couponCode;
+  bool _couponFreeDelivery = false;
 
   double get _subtotal => _items.fold(0, (sum, item) => sum + item.totalPrice);
   // These are display estimates rounded like the server rounds them. The
   // server recalculates every amount when the order is placed.
   double get _serviceFee => _items.isEmpty ? 0 : _roundToCents(_subtotal * .05);
-  double get _discount =>
-      _couponCode == null ? 0 : _roundToCents(_subtotal * .10);
+  double get _discount {
+    if (_couponCode == null || _items.isEmpty) return 0;
+    if (_couponFreeDelivery) return _effectiveDeliveryFee;
+    return _roundToCents(_subtotal * .10);
+  }
+
   double get _effectiveDeliveryFee =>
       widget.fulfillmentMethod.isPickup ? 0 : _deliveryFee;
   double get _total =>
@@ -264,18 +269,28 @@ class _CartScreenState extends State<CartScreen> {
       if (!mounted) return;
       switch (quote.couponStatus) {
         case CouponStatus.applied:
-          setState(() => _couponCode = quote.couponCode ?? code);
+          setState(() {
+            _couponCode = quote.couponCode ?? code;
+            _couponFreeDelivery = quote.couponFreeDelivery;
+          });
           AppNotification.show(
             context,
-            message:
-                '${quote.couponCode ?? code} applied — you saved '
-                '${formatUsd(quote.discount)}!',
+            message: quote.couponFreeDelivery
+                ? '${quote.couponCode ?? code} applied — free delivery!'
+                : '${quote.couponCode ?? code} applied — you saved '
+                      '${formatUsd(quote.discount)}!',
             tone: AppNotificationTone.success,
           );
         case CouponStatus.notEligible:
           AppNotification.show(
             context,
             message: 'That coupon is only valid on your first order.',
+            tone: AppNotificationTone.error,
+          );
+        case CouponStatus.notApplicable:
+          AppNotification.show(
+            context,
+            message: 'That code is for delivery orders only.',
             tone: AppNotificationTone.error,
           );
         case CouponStatus.invalid || CouponStatus.none:
