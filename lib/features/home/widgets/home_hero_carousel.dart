@@ -54,15 +54,16 @@ class HomeHeroCarousel extends StatefulWidget {
   final String deliveryLabel;
   final VoidCallback? onNotificationTap;
   final VoidCallback? onLocationTap;
+  // Food offers lead; the predictor-game promo comes last.
   static const bannerAssets = [
-    'assets/images/home_hero_1_mobile_v2.webp',
     'assets/images/home_hero_2_mobile_v2.webp',
     'assets/images/home_hero_3_mobile_v2.webp',
+    'assets/images/home_hero_1_mobile_v2.webp',
   ];
   static const bannerBackgroundColors = [
-    Color(0xFF180506),
     Color(0xFFFFCB08),
     Color(0xFFE20702),
+    Color(0xFF180506),
   ];
 
   @override
@@ -194,34 +195,14 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
               const SizedBox(height: 12),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Semantics(
-                  image: true,
-                  label: 'Order ahead and pick up from a Hungry Spot store',
-                  child: Container(
-                    key: const ValueKey('home-pickup-store-poster'),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFF0ECEC)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.dark.withValues(alpha: .08),
-                          blurRadius: 18,
-                          offset: const Offset(0, 7),
+                child: _PickupPromo(
+                  key: const ValueKey('home-pickup-store-poster'),
+                  isPickup: widget.fulfillmentMethod.isPickup,
+                  onSwitchToPickup: widget.onFulfillmentChanged == null
+                      ? null
+                      : () => widget.onFulfillmentChanged!(
+                          FulfillmentMethod.pickup,
                         ),
-                      ],
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: AspectRatio(
-                      aspectRatio: 1983 / 793,
-                      child: Image.asset(
-                        'assets/images/pickup_store.webp',
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        cacheWidth: imageCacheWidth,
-                      ),
-                    ),
-                  ),
                 ),
               ),
               const SizedBox(height: 26),
@@ -254,26 +235,6 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                 ),
               ],
               const SizedBox(height: 28),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Semantics(
-                  image: true,
-                  label: 'Hungry Spot fast delivery banner',
-                  child: AspectRatio(
-                    key: const ValueKey('home-bottom-banner'),
-                    aspectRatio: 2048 / 683,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: Image.asset(
-                        'assets/images/homepage_footer.webp',
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.high,
-                        cacheWidth: imageCacheWidth,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         ),
@@ -314,7 +275,9 @@ class _HomeHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '$_greeting, $customerName 👋',
+                  customerName.isEmpty
+                      ? '$_greeting 👋'
+                      : '$_greeting, $customerName 👋',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -887,6 +850,122 @@ class _HeroPageIndicator extends StatelessWidget {
             ),
           );
         }),
+      ),
+    );
+  }
+}
+
+/// Explains pickup in real, readable text (the old poster baked tiny text
+/// into an image) and offers a one-tap switch to pickup.
+class _PickupPromo extends StatelessWidget {
+  const _PickupPromo({
+    super.key,
+    required this.isPickup,
+    required this.onSwitchToPickup,
+  });
+
+  final bool isPickup;
+  final VoidCallback? onSwitchToPickup;
+
+  static const _steps = [
+    (Icons.phone_iphone_rounded, 'Order in\nthe app'),
+    (Icons.soup_kitchen_rounded, 'We cook it\nfresh'),
+    (Icons.storefront_rounded, 'Collect at\nthe counter'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFF0ECEC)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.dark.withValues(alpha: .08),
+            blurRadius: 18,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Skip the wait',
+            style: TextStyle(
+              color: AppColors.dark,
+              fontSize: 18,
+              height: 1.15,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -.3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Order ahead and collect from Hungry Spot Civil Lines. '
+            'No queue, no delivery fee.',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 13,
+              height: 1.4,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              for (final (icon, label) in _steps)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: const BoxDecoration(
+                          color: AppColors.blush,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(icon, color: AppColors.red, size: 21),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.dark,
+                          fontSize: 12,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (!isPickup && onSwitchToPickup != null) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: OutlinedButton.icon(
+                key: const ValueKey('home-pickup-switch'),
+                onPressed: onSwitchToPickup,
+                icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                label: const Text('Switch to pickup'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.red,
+                  side: const BorderSide(color: AppColors.red, width: 1.2),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

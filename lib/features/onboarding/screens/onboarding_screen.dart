@@ -418,6 +418,7 @@ class _OnboardingContinueButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(15),
           ),
           textStyle: const TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 12,
             fontWeight: FontWeight.w700,
             letterSpacing: .4,

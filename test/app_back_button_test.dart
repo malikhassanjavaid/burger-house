@@ -36,7 +36,7 @@ void main() {
     final icon = tester.widget<Icon>(
       find.byIcon(Icons.arrow_back_ios_new_rounded),
     );
-    expect(icon.color, AppColors.navigationBlue);
+    expect(icon.color, AppColors.dark);
 
     await tester.tap(button);
     expect(pressed, isTrue);

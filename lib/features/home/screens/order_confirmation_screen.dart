@@ -525,9 +525,7 @@ class _EstimatedTimeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  isPickup
-                      ? 'We’ll notify you when your order is ready.'
-                      : 'We’ll notify you when your order is on the way.',
+                  'Follow its progress anytime in My orders.',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -585,9 +583,9 @@ class _OrderLinksCard extends StatelessWidget {
           ),
           const _CardDivider(),
           _OrderLink(
-            icon: Icons.notifications_rounded,
-            title: 'Order Updates',
-            subtitle: 'Get notified on every update',
+            icon: Icons.local_shipping_rounded,
+            title: 'Track order',
+            subtitle: 'See the latest status in My orders',
             onTap: onOpenOrder,
           ),
           const _CardDivider(),

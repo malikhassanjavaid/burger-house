@@ -241,12 +241,8 @@ void main() {
     expect(selectedPizza?.id, 'beef-wrap');
     expect(tester.takeException(), isNull);
 
-    final bottomBanner = find.byKey(const ValueKey('home-bottom-banner'));
-    await tester.ensureVisible(bottomBanner);
-    await tester.pumpAndSettle();
-    expect(bottomBanner, findsOneWidget);
-    expect(tester.getSize(bottomBanner).aspectRatio, closeTo(2048 / 683, .01));
-    expect(tester.takeException(), isNull);
+    // The decorative footer banner was removed so the menu ends the page.
+    expect(find.byKey(const ValueKey('home-bottom-banner')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -299,7 +295,58 @@ void main() {
     final pickupPoster = find.byKey(const ValueKey('home-pickup-store-poster'));
     expect(find.text('Pickup from Store'), findsOneWidget);
     expect(pickupPoster, findsOneWidget);
-    expect(tester.getSize(pickupPoster).aspectRatio, closeTo(1983 / 793, .03));
+    // The promo is real text now, readable by screen readers.
+    expect(
+      find.descendant(of: pickupPoster, matching: find.text('Skip the wait')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pickup promo switches the order to pickup', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    FulfillmentMethod? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: HomeHeroCarousel(
+              deals: deals,
+              onDealSelected: (_) {},
+              bestSellerBurgers: bestSellerBurgers,
+              pizzas: pizzas,
+              fulfillmentMethod: FulfillmentMethod.delivery,
+              onFulfillmentChanged: (method) => chosen = method,
+              favourites: const {},
+              onPizzaSelected: (_) {},
+              onFavourite: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final switchButton = find.byKey(const ValueKey('home-pickup-switch'));
+    await tester.scrollUntilVisible(
+      switchButton,
+      220,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const PageStorageKey('home-content')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(switchButton);
+    await tester.pumpAndSettle();
+    await tester.tap(switchButton);
+    await tester.pump();
+
+    expect(chosen, FulfillmentMethod.pickup);
   });
 }

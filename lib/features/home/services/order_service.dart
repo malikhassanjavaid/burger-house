@@ -45,6 +45,7 @@ class OrderQuote {
     this.couponCode,
     this.couponStatus = CouponStatus.none,
     this.meetsMinimum = true,
+    this.lineTotalsCents = const [],
   });
 
   factory OrderQuote.fromMap(Map<String, dynamic> map) {
@@ -63,6 +64,10 @@ class OrderQuote {
         _ => CouponStatus.none,
       },
       meetsMinimum: map['meetsMinimum'] as bool? ?? true,
+      lineTotalsCents: [
+        for (final line in (map['items'] as List?) ?? const [])
+          if (line is Map) (line['totalPriceCents'] as num?)?.toInt() ?? 0,
+      ],
     );
   }
 
@@ -74,6 +79,9 @@ class OrderQuote {
   final String? couponCode;
   final CouponStatus couponStatus;
   final bool meetsMinimum;
+
+  /// The server price of each cart line, in the same order as the cart.
+  final List<int> lineTotalsCents;
 
   double get subtotal => subtotalCents / 100;
   double get deliveryFee => deliveryFeeCents / 100;

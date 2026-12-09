@@ -29,11 +29,11 @@ class AppBackButton extends StatelessWidget {
             onPressed: feedbackOnPressed,
             padding: EdgeInsets.zero,
             style: IconButton.styleFrom(
-              overlayColor: AppColors.navigationBlue.withValues(alpha: .12),
+              overlayColor: AppColors.dark.withValues(alpha: .08),
             ),
             icon: const Icon(
               Icons.arrow_back_ios_new_rounded,
-              color: AppColors.navigationBlue,
+              color: AppColors.dark,
               size: 19,
             ),
           ),

@@ -387,6 +387,7 @@ class _PhoneVerificationSheetState extends State<PhoneVerificationSheet> {
             fontWeight: FontWeight.w700,
           ),
           textStyle: TextStyle(
+            fontFamily: AppTypography.fontFamily,
             color: const Color(0xFF202026),
             fontSize: compact ? 15 : 16.5,
             fontWeight: FontWeight.w600,

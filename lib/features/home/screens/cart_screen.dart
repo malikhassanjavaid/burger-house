@@ -20,7 +20,6 @@ import 'menu_details_screen.dart';
 
 const _cartBg = Colors.white;
 const _cartRed = Color(0xFFF23845);
-const _cartBlue = Color(0xFF1597E5);
 const _cartInk = Color(0xFF15161C);
 const _cartMuted = Color(0xFF858C98);
 
@@ -356,7 +355,7 @@ class _CartScreenState extends State<CartScreen> {
                           padding: const EdgeInsets.only(bottom: 13),
                           child: _CartItemCard(
                             item: _items[index],
-                            onRemove: () => _removeItem(index),
+                            onRemove: () => _changeQuantity(index, -1),
                             onIncrease: () => _changeQuantity(index, 1),
                             onViewDetails: () => _showItemDetails(index),
                           ),
@@ -546,15 +545,6 @@ class _CartHeader extends StatelessWidget {
               '($itemCount Item${itemCount == 1 ? '' : 's'})',
               style: const TextStyle(color: _cartInk, fontSize: 12),
             ),
-            const Spacer(),
-            const Text(
-              'EDIT',
-              style: TextStyle(
-                color: _cartBlue,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
           ],
         ),
       ),
@@ -646,14 +636,14 @@ class _CartItemCard extends StatelessWidget {
                           Text(
                             'View Details',
                             style: TextStyle(
-                              color: _cartBlue,
+                              color: _cartRed,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           Icon(
                             Icons.keyboard_double_arrow_down_rounded,
-                            color: _cartBlue,
+                            color: _cartRed,
                             size: 15,
                           ),
                         ],
@@ -662,8 +652,14 @@ class _CartItemCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   _SquareButton(
-                    icon: Icons.delete_outline_rounded,
-                    color: const Color(0xFF435163),
+                    icon: item.quantity > 1
+                        ? Icons.remove_rounded
+                        : Icons.delete_outline_rounded,
+                    label: item.quantity > 1
+                        ? 'Decrease ${item.menuItem.name} quantity'
+                        : 'Remove ${item.menuItem.name}',
+                    color: const Color(0xFFF1F2F4),
+                    iconColor: _cartInk,
                     onTap: onRemove,
                   ),
                   Padding(
@@ -678,6 +674,7 @@ class _CartItemCard extends StatelessWidget {
                   ),
                   _SquareButton(
                     icon: Icons.add_rounded,
+                    label: 'Increase ${item.menuItem.name} quantity',
                     color: _cartRed,
                     onTap: onIncrease,
                   ),
@@ -855,24 +852,33 @@ class _CartItemDetailsSheet extends StatelessWidget {
 class _SquareButton extends StatelessWidget {
   const _SquareButton({
     required this.icon,
+    required this.label,
     required this.color,
     required this.onTap,
+    this.iconColor = Colors.white,
   });
   final IconData icon;
+  final String label;
   final Color color;
+  final Color iconColor;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(10),
-    child: Container(
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(10),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: label,
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: iconColor, size: 20),
       ),
-      child: Icon(icon, color: Colors.white, size: 20),
     ),
   );
 }
@@ -951,8 +957,7 @@ class _RecommendationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    height: 205,
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(13),
@@ -967,12 +972,12 @@ class _RecommendationCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Center(
-            child: Image.asset(item.displayAssetPath, fit: BoxFit.contain),
-          ),
+        SizedBox(
+          height: 84,
+          width: double.infinity,
+          child: Image.asset(item.displayAssetPath, fit: BoxFit.contain),
         ),
-        const SizedBox(height: 9),
+        const SizedBox(height: 10),
         Text(
           item.name,
           maxLines: 1,
@@ -983,7 +988,7 @@ class _RecommendationCard extends StatelessWidget {
             fontWeight: FontWeight.w700,
           ),
         ),
-        const Spacer(),
+        const SizedBox(height: 4),
         Row(
           children: [
             Text(
@@ -1039,7 +1044,7 @@ class _TotalsCard extends StatelessWidget {
           value: delivery,
         ),
         const SizedBox(height: 13),
-        _TotalRow(label: 'Service Fee  ●', value: service),
+        _TotalRow(label: 'Service fee (5%)', value: service),
         if (discount > 0) ...[
           const SizedBox(height: 13),
           _TotalRow(label: 'Coupon discount', value: -discount, discount: true),
@@ -1052,7 +1057,7 @@ class _TotalsCard extends StatelessWidget {
           child: Text(
             'Inclusive of applicable taxes',
             style: TextStyle(
-              color: Colors.orange.shade700,
+              color: _cartMuted,
               fontSize: 11,
               fontStyle: FontStyle.italic,
             ),

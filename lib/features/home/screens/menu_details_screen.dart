@@ -1141,9 +1141,9 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     text,
     style: const TextStyle(
-      color: _accentGold,
+      color: _ink,
       fontSize: 16,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
     ),
   );
 }
@@ -1271,8 +1271,9 @@ class _SizeSection extends StatelessWidget {
                               ? '(${index + 1} ${index == 0 ? 'Patty' : 'Patties'})'
                               : '(Serves ${index + 1})',
                           style: const TextStyle(
-                            color: _accentRed,
+                            color: _softText,
                             fontSize: 10,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                         const SizedBox(height: 6),

@@ -32,10 +32,6 @@ const _checkoutMuted = Color(0xFF858C98);
 const _softBorder = Color(0xFFE5E7EB);
 const _locationAccent = _checkoutRed;
 const _locationTint = Color(0xFFFFF0F2);
-const _phoneBlue = Color(0xFF2C86E5);
-const _phoneTint = Color(0xFFEBF4FF);
-const _paymentPurple = Color(0xFF9552E8);
-const _paymentTint = Color(0xFFF5EEFF);
 
 typedef CheckoutProfileLoader = Future<Map<String, dynamic>?> Function();
 
@@ -192,6 +188,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final savedPhone = (data['phone'] as String?)?.trim() ?? '';
         if (savedName.isNotEmpty) _nameController.text = savedName;
         if (savedPhone.isNotEmpty) _phoneController.text = savedPhone;
+        // Preselect the method used last time so regulars can just tap
+        // Place order. Pickup is always paid by card.
+        if (_paymentMethod == null && !widget.fulfillmentMethod.isPickup) {
+          _paymentMethod = switch (data['lastPaymentMethod']) {
+            'card' => PaymentMethod.card,
+            'cash' => PaymentMethod.cashOnDelivery,
+            _ => null,
+          };
+        }
       }
     } catch (_) {
       // Authentication values remain available when the cached profile cannot
@@ -323,6 +328,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       'profileUpdatedAt': FieldValue.serverTimestamp(),
     };
     if (_savePhoneToAccount) profileUpdate['phone'] = phone;
+    final method = _paymentMethod;
+    if (method != null) {
+      profileUpdate['lastPaymentMethod'] = method == PaymentMethod.card
+          ? 'card'
+          : 'cash';
+    }
     await FirebaseFirestore.instance
         .collection('users')
         .doc(user.uid)
@@ -480,7 +491,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         }),
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: _OrderSummaryCard(
+                        items: widget.items,
+                        quote: _quote,
+                        isPickup: isPickup,
+                        estimatedDeliveryFee: widget.deliveryFee,
+                        estimatedServiceFee: widget.serviceFee,
+                        estimatedDiscount: widget.discount,
+                        couponCode: widget.couponCode,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                   ],
                 ),
               ),
@@ -990,8 +1014,8 @@ class _PhoneNumberSelector extends StatelessWidget {
                           ),
                           _CheckoutSheetCloseButton(
                             onPressed: () => Navigator.of(sheetContext).pop(),
-                            accentColor: _phoneBlue,
-                            backgroundColor: _phoneTint,
+                            accentColor: _checkoutRed,
+                            backgroundColor: _locationTint,
                           ),
                         ],
                       ),
@@ -1001,7 +1025,7 @@ class _PhoneNumberSelector extends StatelessWidget {
                           children: [
                             TextSpan(
                               text: '* ',
-                              style: TextStyle(color: _phoneBlue),
+                              style: TextStyle(color: _checkoutRed),
                             ),
                             TextSpan(text: 'Country and phone number'),
                           ],
@@ -1033,10 +1057,11 @@ class _PhoneNumberSelector extends StatelessWidget {
                         errorText: errorText,
                         countryWidth: 108,
                         countryHeight: 46,
-                        countryBackgroundColor: _phoneTint,
+                        countryBackgroundColor: _locationTint,
                         countryBorderColor: const Color(0xFFCFE4FA),
-                        countryAccentColor: _phoneBlue,
+                        countryAccentColor: _checkoutRed,
                         textStyle: const TextStyle(
+                          fontFamily: AppTypography.fontFamily,
                           color: AppColors.dark,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -1054,7 +1079,7 @@ class _PhoneNumberSelector extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                           filled: true,
-                          fillColor: _phoneTint,
+                          fillColor: _locationTint,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 13,
@@ -1062,7 +1087,7 @@ class _PhoneNumberSelector extends StatelessWidget {
                           border: _phoneFieldBorder(_softBorder),
                           enabledBorder: _phoneFieldBorder(_softBorder),
                           focusedBorder: _phoneFieldBorder(
-                            _phoneBlue,
+                            _checkoutRed,
                             width: 1.4,
                           ),
                           errorBorder: _phoneFieldBorder(AppColors.red),
@@ -1074,7 +1099,7 @@ class _PhoneNumberSelector extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Material(
-                        color: _phoneTint,
+                        color: _locationTint,
                         borderRadius: BorderRadius.circular(13),
                         child: InkWell(
                           onTap: () =>
@@ -1091,7 +1116,7 @@ class _PhoneNumberSelector extends StatelessWidget {
                                     onChanged: (value) => setSheetState(
                                       () => shouldSave = value ?? false,
                                     ),
-                                    activeColor: _phoneBlue,
+                                    activeColor: _checkoutRed,
                                     checkColor: Colors.white,
                                     side: const BorderSide(
                                       color: Color(0xFFADB1B8),
@@ -1122,7 +1147,7 @@ class _PhoneNumberSelector extends StatelessWidget {
                         onPressed: save,
                         height: 46,
                         borderRadius: 14,
-                        backgroundColor: _phoneBlue,
+                        backgroundColor: _checkoutRed,
                       ),
                     ],
                   ),
@@ -1183,13 +1208,13 @@ class _PhoneNumberSelector extends StatelessWidget {
                     children: [
                       _CheckoutIconTile(
                         icon: Icons.phone_android_rounded,
-                        accentColor: _phoneBlue,
-                        backgroundColor: _phoneTint,
+                        accentColor: _checkoutRed,
+                        backgroundColor: _locationTint,
                         child: loading
                             ? const AppLoader(
                                 size: 21,
                                 strokeWidth: 2.3,
-                                color: _phoneBlue,
+                                color: _checkoutRed,
                               )
                             : null,
                       ),
@@ -1229,8 +1254,8 @@ class _PhoneNumberSelector extends StatelessWidget {
                               icon: hasNumber
                                   ? Icons.edit_outlined
                                   : Icons.add_rounded,
-                              accentColor: _phoneBlue,
-                              backgroundColor: _phoneTint,
+                              accentColor: _checkoutRed,
+                              backgroundColor: _locationTint,
                             ),
                           ],
                         ),
@@ -1399,8 +1424,8 @@ class _PaymentMethodSelector extends StatelessWidget {
                     ),
                     _CheckoutSheetCloseButton(
                       onPressed: () => Navigator.of(sheetContext).pop(),
-                      accentColor: _paymentPurple,
-                      backgroundColor: _paymentTint,
+                      accentColor: _checkoutRed,
+                      backgroundColor: _locationTint,
                     ),
                   ],
                 ),
@@ -1431,7 +1456,9 @@ class _PaymentMethodSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FormField<PaymentMethod>(
-      key: ValueKey('payment-method-${fulfillmentMethod.firestoreValue}'),
+      key: ValueKey(
+        'payment-method-${fulfillmentMethod.firestoreValue}-${value?.name}',
+      ),
       initialValue: value,
       validator: (method) =>
           method == null ? 'Please select a payment method' : null,
@@ -1467,8 +1494,8 @@ class _PaymentMethodSelector extends StatelessWidget {
                     children: [
                       _CheckoutIconTile(
                         icon: Icons.account_balance_wallet_outlined,
-                        accentColor: _paymentPurple,
-                        backgroundColor: _paymentTint,
+                        accentColor: _checkoutRed,
+                        backgroundColor: _locationTint,
                         child: selectedMethod == null
                             ? null
                             : _PaymentMethodIcon(
@@ -1511,8 +1538,8 @@ class _PaymentMethodSelector extends StatelessWidget {
                               icon: selectedMethod == null
                                   ? Icons.add_rounded
                                   : Icons.edit_outlined,
-                              accentColor: _paymentPurple,
-                              backgroundColor: _paymentTint,
+                              accentColor: _checkoutRed,
+                              backgroundColor: _locationTint,
                             ),
                           ],
                         ),
@@ -1574,26 +1601,26 @@ class _PaymentMethodSheetOption extends StatelessWidget {
     );
     return AppPressable(
       child: Material(
-        color: selected ? _paymentTint : Colors.white,
+        color: selected ? _locationTint : Colors.white,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: feedbackOnTap,
           borderRadius: BorderRadius.circular(16),
-          splashColor: _paymentPurple.withValues(alpha: .12),
-          highlightColor: _paymentPurple.withValues(alpha: .05),
+          splashColor: _checkoutRed.withValues(alpha: .12),
+          highlightColor: _checkoutRed.withValues(alpha: .05),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: selected ? _paymentPurple : _softBorder,
+                color: selected ? _checkoutRed : _softBorder,
                 width: selected ? 1.35 : 1,
               ),
               boxShadow: selected
                   ? const [
                       BoxShadow(
-                        color: Color(0x269552E8),
+                        color: Color(0x26F23845),
                         blurRadius: 12,
                         offset: Offset(0, 4),
                       ),
@@ -1639,7 +1666,7 @@ class _PaymentMethodSheetOption extends StatelessWidget {
                         ? Icons.check_circle_rounded
                         : Icons.radio_button_off_rounded,
                     key: ValueKey(selected),
-                    color: selected ? _paymentPurple : const Color(0xFFB9BEC6),
+                    color: selected ? _checkoutRed : const Color(0xFFB9BEC6),
                     size: 20,
                   ),
                 ),
@@ -1665,14 +1692,14 @@ class _PaymentMethodIcon extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: _paymentTint,
+        color: _locationTint,
         borderRadius: BorderRadius.circular(compact ? 10 : 12),
       ),
       child: Icon(
         method == PaymentMethod.cashOnDelivery
             ? Icons.payments_outlined
             : Icons.credit_card_rounded,
-        color: _paymentPurple,
+        color: _checkoutRed,
         size: compact ? 18 : 22,
       ),
     );
@@ -1708,6 +1735,332 @@ class _PlaceOrderBar extends StatelessWidget {
       actionLabel: isPickup ? 'CONFIRM PICKUP' : 'PLACE ORDER',
       loading: loading,
       onPressed: loading ? null : onPlaceOrder,
+    );
+  }
+}
+
+/// A receipt the customer reviews before paying: every item, every fee and
+/// the total, using the server's prices as soon as they arrive.
+class _OrderSummaryCard extends StatefulWidget {
+  const _OrderSummaryCard({
+    required this.items,
+    required this.quote,
+    required this.isPickup,
+    required this.estimatedDeliveryFee,
+    required this.estimatedServiceFee,
+    required this.estimatedDiscount,
+    required this.couponCode,
+  });
+
+  final List<CartItem> items;
+  final OrderQuote? quote;
+  final bool isPickup;
+  final double estimatedDeliveryFee;
+  final double estimatedServiceFee;
+  final double estimatedDiscount;
+  final String? couponCode;
+
+  @override
+  State<_OrderSummaryCard> createState() => _OrderSummaryCardState();
+}
+
+class _OrderSummaryCardState extends State<_OrderSummaryCard> {
+  bool _expanded = true;
+
+  double _lineTotal(int index) {
+    final lines = widget.quote?.lineTotalsCents ?? const <int>[];
+    return lines.length == widget.items.length
+        ? lines[index] / 100
+        : widget.items[index].totalPrice;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final quote = widget.quote;
+    final itemCount = widget.items.fold<int>(0, (n, item) => n + item.quantity);
+    final subtotal =
+        quote?.subtotal ??
+        widget.items.fold<double>(0, (total, item) => total + item.totalPrice);
+    final deliveryFee = quote?.deliveryFee ?? widget.estimatedDeliveryFee;
+    final serviceFee = quote?.serviceFee ?? widget.estimatedServiceFee;
+    final discount = quote?.discount ?? widget.estimatedDiscount;
+    final couponCode = quote?.couponCode ?? widget.couponCode;
+    final total = subtotal + deliveryFee + serviceFee - discount;
+
+    return Material(
+      key: const ValueKey('checkout-order-summary'),
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      elevation: 5,
+      shadowColor: const Color(0x1F304A5C),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+              child: Row(
+                children: [
+                  const _CheckoutIconTile(icon: Icons.receipt_long_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Order summary',
+                          style: TextStyle(
+                            color: _checkoutInk,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '$itemCount item${itemCount == 1 ? '' : 's'}'
+                          ' · ${formatUsd(total)}',
+                          style: const TextStyle(
+                            color: _checkoutMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Semantics(
+                    label: _expanded
+                        ? 'Hide order details'
+                        : 'Show order details',
+                    child: AnimatedRotation(
+                      turns: _expanded ? .5 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: _checkoutInk,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !_expanded
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < widget.items.length; i++)
+                          _SummaryItemRow(
+                            item: widget.items[i],
+                            lineTotal: _lineTotal(i),
+                          ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Divider(height: 1, color: _softBorder),
+                        ),
+                        _SummaryAmountRow(label: 'Subtotal', amount: subtotal),
+                        if (!widget.isPickup)
+                          _SummaryAmountRow(
+                            label: 'Delivery fee',
+                            amount: deliveryFee,
+                          ),
+                        _SummaryAmountRow(
+                          label: 'Service fee',
+                          note: '5% of your food subtotal',
+                          amount: serviceFee,
+                        ),
+                        if (discount > 0)
+                          _SummaryAmountRow(
+                            label: couponCode == null
+                                ? 'Discount'
+                                : 'Discount ($couponCode)',
+                            amount: -discount,
+                          ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Divider(height: 1, color: _softBorder),
+                        ),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Total',
+                                style: TextStyle(
+                                  color: _checkoutInk,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              formatUsd(total),
+                              style: const TextStyle(
+                                color: _checkoutInk,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (quote == null) ...[
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Confirming the final price…',
+                            style: TextStyle(
+                              color: _checkoutMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryItemRow extends StatelessWidget {
+  const _SummaryItemRow({required this.item, required this.lineTotal});
+
+  final CartItem item;
+  final double lineTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = [
+      if (item.size != 'Regular') item.size,
+      ...item.addOns,
+    ].join(', ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 28,
+            child: Text(
+              '${item.quantity}×',
+              style: const TextStyle(
+                color: _checkoutRed,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.menuItem.name,
+                  style: const TextStyle(
+                    color: _checkoutInk,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    details,
+                    style: const TextStyle(
+                      color: _checkoutMuted,
+                      fontSize: 11,
+                      height: 1.3,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            formatUsd(lineTotal),
+            style: const TextStyle(
+              color: _checkoutInk,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryAmountRow extends StatelessWidget {
+  const _SummaryAmountRow({
+    required this.label,
+    required this.amount,
+    this.note,
+  });
+
+  final String label;
+  final double amount;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCredit = amount < 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: _checkoutInk,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (note != null)
+                  Text(
+                    note!,
+                    style: const TextStyle(
+                      color: _checkoutMuted,
+                      fontSize: 10.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Text(
+            isCredit ? '−${formatUsd(-amount)}' : formatUsd(amount),
+            style: TextStyle(
+              color: isCredit ? const Color(0xFF15803D) : _checkoutInk,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

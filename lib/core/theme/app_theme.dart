@@ -7,7 +7,6 @@ abstract final class AppColors {
   static const blush = Color(0xFFFFE9EC);
   static const dark = Color(0xFF171315);
   static const cream = Colors.white;
-  static const navigationBlue = Color(0xFF1597E5);
   static const muted = Color(0xFF746A6D);
 
   // Compatibility alias for existing screens while the visual system uses red.
@@ -19,72 +18,88 @@ abstract final class AppColors {
 /// Using these roles keeps headings, product names, prices, forms, buttons,
 /// and navigation labels aligned as the application grows.
 abstract final class AppTypography {
+  /// Material buttons do not inherit ThemeData.fontFamily, so every shared
+  /// style names the brand font explicitly.
+  static const fontFamily = 'Plus Jakarta Sans';
+
   static const screenTitle = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 27,
     height: 1.15,
     fontWeight: FontWeight.w700,
     color: AppColors.dark,
   );
   static const heroTitle = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 32,
     height: 1.12,
     fontWeight: FontWeight.w800,
     color: AppColors.dark,
   );
   static const pageHeader = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 22,
     height: 1.18,
     fontWeight: FontWeight.w700,
     color: AppColors.dark,
   );
   static const sectionTitle = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 19,
     height: 1.2,
     fontWeight: FontWeight.w700,
     color: AppColors.dark,
   );
   static const itemTitle = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 16,
     height: 1.25,
     fontWeight: FontWeight.w700,
     color: AppColors.dark,
   );
   static const body = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     height: 1.45,
     fontWeight: FontWeight.w400,
     color: AppColors.muted,
   );
   static const bodyMedium = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     height: 1.4,
     fontWeight: FontWeight.w500,
     color: AppColors.dark,
   );
   static const label = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 12.5,
     height: 1.3,
     fontWeight: FontWeight.w600,
     color: AppColors.muted,
   );
   static const button = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     height: 1.15,
     fontWeight: FontWeight.w700,
     letterSpacing: 0.1,
   );
   static const caption = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 11,
     height: 1.35,
     fontWeight: FontWeight.w500,
     color: AppColors.muted,
   );
   static const navLabel = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 11,
     height: 1.2,
     fontWeight: FontWeight.w600,
   );
   static const price = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 17,
     height: 1.15,
     fontWeight: FontWeight.w700,
@@ -92,6 +107,7 @@ abstract final class AppTypography {
     fontFeatures: [FontFeature.tabularFigures()],
   );
   static const totalPrice = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 24,
     height: 1.1,
     fontWeight: FontWeight.w800,
@@ -123,7 +139,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         titleTextStyle: AppTypography.pageHeader,
       ),
-      fontFamily: 'Plus Jakarta Sans',
+      fontFamily: AppTypography.fontFamily,
       textTheme: const TextTheme(
         displaySmall: AppTypography.heroTitle,
         headlineLarge: AppTypography.screenTitle,

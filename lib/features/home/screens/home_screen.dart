@@ -198,7 +198,8 @@ class _HomeScreenState extends State<HomeScreen> {
         : displayName.isNotEmpty
         ? displayName
         : emailName;
-    if (name.isEmpty) return 'Customer';
+    // With no name, the greeting reads "Good afternoon 👋" on its own.
+    if (name.isEmpty) return '';
     return name.split(RegExp(r'\s+')).first;
   }
 
