@@ -22,6 +22,16 @@ const {
   validatedContact,
   validatedPaymentMethod,
 } = require("./orders");
+const {assertTransition, statusUpdate} = require("./order_status");
+
+const ORDER_STATUSES = new Set([
+  "preparing",
+  "out_for_delivery",
+  "ready_for_pickup",
+  "delivered",
+  "collected",
+  "cancelled",
+]);
 
 const serverTimestamp = () => FieldValue.serverTimestamp();
 const timestampFromDate = (date) => Timestamp.fromDate(date);
@@ -438,6 +448,60 @@ function createHandlers({db, auth, stripe}) {
     }
   }
 
+  /**
+   * Kitchen dashboard: moves an order to its next status. Only accounts
+   * listed in the server-only `admins` collection may call it. Cancelling a
+   * paid card order refunds it in Stripe first.
+   */
+  async function updateOrderStatus(request) {
+    const uid = authenticatedUid(request);
+    const data = request.data || {};
+    const orderId = String(data.orderId || "");
+    const status = String(data.status || "");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId) || !ORDER_STATUSES.has(status)) {
+      throw new HttpsError("invalid-argument", "The status update is invalid.");
+    }
+
+    try {
+      const admin = await db.collection("admins").doc(uid).get();
+      if (!admin.exists) {
+        throw new HttpsError("permission-denied", "Only Hungry Spot staff can update orders.");
+      }
+
+      const orderRef = db.collection("orders").doc(orderId);
+      const snapshot = await orderRef.get();
+      if (!snapshot.exists) {
+        throw new HttpsError("not-found", "This order no longer exists.");
+      }
+      const order = snapshot.data();
+      assertTransition(order, status);
+
+      let refunded = false;
+      if (status === "cancelled" &&
+          order.paymentMethod === "card_payment" &&
+          order.paymentStatus === "paid" &&
+          order.paymentIntentId) {
+        await stripe().refunds.create(
+          {payment_intent: order.paymentIntentId},
+          {idempotencyKey: `refund_${orderId}`},
+        );
+        refunded = true;
+      }
+
+      return await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(orderRef);
+        assertTransition(fresh.data(), status);
+        tx.update(orderRef, statusUpdate(fresh.data(), status, {
+          serverTimestamp,
+          refunded,
+        }));
+        return {orderId, status, refunded};
+      });
+    } catch (error) {
+      rethrowUnexpected(error, "Unable to update order status", "The order could not be updated.");
+    }
+  }
+
   async function deleteAccount(request) {
     const uid = authenticatedUid(request);
 
@@ -471,6 +535,7 @@ function createHandlers({db, auth, stripe}) {
 
   return {
     quoteOrder,
+    updateOrderStatus,
     createPaymentIntent,
     verifyPaymentIntent,
     placeOrder,
@@ -483,6 +548,7 @@ const STRIPE_ENDPOINTS = new Set([
   "createPaymentIntent",
   "verifyPaymentIntent",
   "placeOrder",
+  "updateOrderStatus",
 ]);
 
 module.exports = {STRIPE_ENDPOINTS, createHandlers};

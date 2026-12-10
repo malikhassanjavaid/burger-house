@@ -12,6 +12,8 @@ import '../../../core/widgets/app_primary_button.dart';
 import '../../../core/widgets/brand_logo.dart';
 import '../../auth/services/auth_service.dart';
 import '../../account/screens/privacy_account_screen.dart';
+import '../../kitchen/screens/kitchen_screen.dart';
+import '../../kitchen/services/kitchen_service.dart';
 import '../../location/models/delivery_location.dart';
 import '../data/sample_menu.dart';
 import '../models/cart_item.dart';
@@ -63,10 +65,13 @@ class _HomeScreenState extends State<HomeScreen> {
   int _selectedTab = 0;
   bool _restoringCustomerState = true;
   bool _firstOrderOfferFlowActive = false;
+  bool _isStaff = false;
+  StreamSubscription<bool>? _staffSubscription;
 
   @override
   void initState() {
     super.initState();
+    _watchStaffAccess();
     unawaited(_loadDeliveryLocation());
     unawaited(_restoreCustomerState());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -256,8 +261,32 @@ class _HomeScreenState extends State<HomeScreen> {
     }).toList();
   }
 
+  /// Staff accounts (listed in Firestore `admins`) get a Kitchen entry in
+  /// Profile. Any error simply leaves it hidden.
+  void _watchStaffAccess() {
+    final uid = _authService.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      _staffSubscription = KitchenService().watchIsAdmin(uid).listen((isStaff) {
+        if (mounted && isStaff != _isStaff) {
+          setState(() => _isStaff = isStaff);
+        }
+      }, onError: (_) {});
+    } catch (_) {
+      // Firestore unavailable: keep the kitchen entry hidden.
+    }
+  }
+
+  Future<void> _openKitchen() {
+    return Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const KitchenScreen()),
+    );
+  }
+
   @override
   void dispose() {
+    _staffSubscription?.cancel();
     _searchController.dispose();
     _menuSearchFocusNode.dispose();
     super.dispose();
@@ -506,6 +535,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onAddress: _openProfileAddress,
         onOrders: _openProfileOrders,
         onPrivacy: _openPrivacyAccount,
+        onKitchen: _isStaff ? _openKitchen : null,
       ),
     };
 

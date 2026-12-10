@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,9 +12,16 @@ const _softBorder = Color(0xFFEBEDF2);
 const _secondaryText = Color(0xFF777B88);
 
 class OrderConfirmationScreen extends StatelessWidget {
-  const OrderConfirmationScreen({super.key, required this.order});
+  const OrderConfirmationScreen({
+    super.key,
+    required this.order,
+    this.statusStream,
+  });
 
   final PlacedOrder order;
+
+  /// Live order status; defaults to the order document in Firestore.
+  final Stream<String?>? statusStream;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +77,11 @@ class OrderConfirmationScreen extends StatelessWidget {
                           const SizedBox(height: 7),
                           _OrderIdPill(orderNumber: order.orderNumber),
                           const SizedBox(height: 8),
-                          _OrderStatusCard(isPickup: isPickup),
+                          _OrderStatusCard(
+                            orderId: order.id,
+                            isPickup: isPickup,
+                            statusStream: statusStream,
+                          ),
                           const SizedBox(height: 7),
                           _EstimatedTimeBanner(
                             minimumMinutes: order.etaMinMinutes,
@@ -241,60 +253,129 @@ class _OrderIdPill extends StatelessWidget {
   }
 }
 
-class _OrderStatusCard extends StatelessWidget {
-  const _OrderStatusCard({required this.isPickup});
+/// The three-step tracker under "Order confirmed!". It follows the order
+/// document live, so it moves the moment the kitchen updates the order.
+class _OrderStatusCard extends StatefulWidget {
+  const _OrderStatusCard({
+    required this.orderId,
+    required this.isPickup,
+    this.statusStream,
+  });
 
+  final String orderId;
   final bool isPickup;
+  final Stream<String?>? statusStream;
+
+  @override
+  State<_OrderStatusCard> createState() => _OrderStatusCardState();
+}
+
+class _OrderStatusCardState extends State<_OrderStatusCard> {
+  late final Stream<String?> _status = widget.statusStream ?? _orderStatus();
+  late final TimeOfDay _placedAt = TimeOfDay.now();
+
+  Stream<String?> _orderStatus() {
+    try {
+      return FirebaseFirestore.instance
+          .collection('orders')
+          .doc(widget.orderId)
+          .snapshots()
+          .map((snapshot) => snapshot.data()?['status'] as String?);
+    } catch (_) {
+      // Without Firestore (e.g. offline start-up) the tracker stays static.
+      return const Stream<String?>.empty();
+    }
+  }
+
+  /// 0 = placed, 1 = preparing, 2 = on the way / ready, 3 = handed over.
+  static int _stage(String status) => switch (status) {
+    'preparing' => 1,
+    'out_for_delivery' || 'ready_for_pickup' => 2,
+    'delivered' || 'collected' => 3,
+    _ => 0,
+  };
 
   @override
   Widget build(BuildContext context) {
-    final currentTime = TimeOfDay.now().format(context);
+    return StreamBuilder<String?>(
+      stream: _status,
+      builder: (context, snapshot) {
+        final status = snapshot.data ?? 'placed';
+        final cancelled = status == 'cancelled';
+        final stage = cancelled ? 0 : _stage(status);
+        final finalLabel = widget.isPickup
+            ? (stage == 3 ? 'Collected' : 'Ready')
+            : (stage == 3 ? 'Delivered' : 'On the way');
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _softBorder),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0C202B42),
-            blurRadius: 14,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _StatusStep(
-              active: true,
-              number: 1,
-              label: 'Paid',
-              helper: currentTime,
-              footer: 'Completed',
+        String helperFor(int step) {
+          if (cancelled) return step == 0 ? _placedAt.format(context) : '—';
+          if (step == 0) return _placedAt.format(context);
+          if (stage > step || (step == 2 && stage == 3)) return 'Done';
+          if (stage == step) return 'Now';
+          return 'Next';
+        }
+
+        return Semantics(
+          liveRegion: true,
+          label: cancelled
+              ? 'Order cancelled'
+              : 'Order status: ${switch (stage) {
+                  0 => 'placed',
+                  1 => 'preparing',
+                  _ => finalLabel.toLowerCase(),
+                }}',
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: _softBorder),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0C202B42),
+                  blurRadius: 14,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _StatusStep(
+                    active: true,
+                    number: 1,
+                    label: 'Placed',
+                    helper: helperFor(0),
+                    footer: cancelled ? 'Cancelled' : null,
+                    footerIsError: cancelled,
+                  ),
+                ),
+                _StatusConnector(active: !cancelled && stage >= 1),
+                Expanded(
+                  child: _StatusStep(
+                    active: !cancelled && stage >= 1,
+                    number: 2,
+                    label: 'Preparing',
+                    helper: helperFor(1),
+                  ),
+                ),
+                _StatusConnector(active: !cancelled && stage >= 2),
+                Expanded(
+                  child: _StatusStep(
+                    active: !cancelled && stage >= 2,
+                    number: 3,
+                    label: finalLabel,
+                    helper: helperFor(2),
+                    footer: stage == 3 ? 'Completed' : null,
+                  ),
+                ),
+              ],
             ),
           ),
-          const _StatusConnector(active: true),
-          const Expanded(
-            child: _StatusStep(
-              number: 2,
-              label: 'Preparing',
-              helper: 'Estimated',
-            ),
-          ),
-          const _StatusConnector(),
-          Expanded(
-            child: _StatusStep(
-              number: 3,
-              label: isPickup ? 'Ready' : 'On the way',
-              helper: 'Coming soon',
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -325,6 +406,7 @@ class _StatusStep extends StatelessWidget {
     required this.label,
     required this.helper,
     this.footer,
+    this.footerIsError = false,
     this.active = false,
   });
 
@@ -332,6 +414,7 @@ class _StatusStep extends StatelessWidget {
   final String label;
   final String helper;
   final String? footer;
+  final bool footerIsError;
   final bool active;
 
   @override
@@ -405,13 +488,15 @@ class _StatusStep extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: const Color(0xFFE5F8E7),
+              color: footerIsError ? AppColors.blush : const Color(0xFFE5F8E7),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
               footer!,
-              style: const TextStyle(
-                color: Color(0xFF2AA440),
+              style: TextStyle(
+                color: footerIsError
+                    ? AppColors.redDark
+                    : const Color(0xFF2AA440),
                 fontSize: 8,
                 fontWeight: FontWeight.w700,
               ),

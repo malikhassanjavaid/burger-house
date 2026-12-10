@@ -134,6 +134,7 @@ function buildOrderDocument({
       unitPrice: dollars(line.unitPriceCents),
       totalPrice: dollars(line.totalPriceCents),
     })),
+    statusHistory: {placed: serverTimestamp()},
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };

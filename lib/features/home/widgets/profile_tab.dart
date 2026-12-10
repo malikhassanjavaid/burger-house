@@ -15,12 +15,16 @@ class ProfileTab extends StatelessWidget {
     required this.onAddress,
     required this.onOrders,
     required this.onPrivacy,
+    this.onKitchen,
   });
 
   final VoidCallback onDetails;
   final VoidCallback onAddress;
   final VoidCallback onOrders;
   final VoidCallback onPrivacy;
+
+  /// Shown only for staff accounts.
+  final VoidCallback? onKitchen;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +41,14 @@ class ProfileTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 25),
+          if (onKitchen != null) ...[
+            _ProfileMenuTile(
+              key: const ValueKey('profile-kitchen'),
+              title: 'KITCHEN DASHBOARD',
+              onTap: onKitchen!,
+            ),
+            const SizedBox(height: 13),
+          ],
           _ProfileMenuTile(title: 'MY DETAILS', onTap: onDetails),
           const SizedBox(height: 13),
           _ProfileMenuTile(title: 'MY ADDRESS', onTap: onAddress),
@@ -172,7 +184,7 @@ class ProfileLogoutBar extends StatelessWidget {
 }
 
 class _ProfileMenuTile extends StatelessWidget {
-  const _ProfileMenuTile({required this.title, required this.onTap});
+  const _ProfileMenuTile({super.key, required this.title, required this.onTap});
 
   final String title;
   final VoidCallback onTap;

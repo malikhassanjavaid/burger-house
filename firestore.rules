@@ -16,6 +16,13 @@ service cloud.firestore {
       return hasVerifiedPhone() && request.auth.uid == userId;
     }
 
+    // Staff accounts are listed in /admins/{uid}, managed in the Firebase
+    // console. Only the server changes order status.
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     match /users/{userId} {
       allow create, read, update: if ownsVerifiedDocument(userId);
       allow delete: if false;
@@ -34,13 +41,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /admins/{userId} {
+      // A user may check whether they are staff; nobody can promote
+      // themselves from the app.
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if false;
+    }
+
     match /orders/{orderId} {
       // Orders are created only by the placeOrder Cloud Function, which prices
       // every item on the server. Clients can never set prices or totals.
       allow create: if false;
 
-      allow read: if hasVerifiedPhone()
-        && resource.data.customerId == request.auth.uid;
+      allow read: if isAdmin()
+        || (hasVerifiedPhone() && resource.data.customerId == request.auth.uid);
 
       // Staff/admin updates will be added later using secure custom claims.
       allow update, delete: if false;

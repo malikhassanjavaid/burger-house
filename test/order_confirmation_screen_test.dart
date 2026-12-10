@@ -33,7 +33,8 @@ void main() {
 
     expect(find.text('Order confirmed!'), findsOneWidget);
     expect(find.textContaining('HS-ABC1234'), findsOneWidget);
-    expect(find.text('Paid'), findsOneWidget);
+    // Cash orders aren't paid yet at this point, so the first step is "Placed".
+    expect(find.text('Placed'), findsOneWidget);
     expect(find.text('Preparing'), findsOneWidget);
     expect(find.text('On the way'), findsOneWidget);
     expect(find.text('Estimated delivery time'), findsOneWidget);

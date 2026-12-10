@@ -40,7 +40,7 @@ class ProfileOrdersScreen extends StatelessWidget {
                           icon: Icons.cloud_off_outlined,
                           title: 'Orders could not load',
                           message:
-                              'Check your connection and Firestore rules, then try again.',
+                              'Check your internet connection and try again.',
                         );
                       }
                       if (snapshot.connectionState == ConnectionState.waiting) {
@@ -248,7 +248,12 @@ class _OrderCard extends StatelessWidget {
       color: Colors.white,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        onTap: () => _showOrderDetails(context, id: _orderNumber, data: data),
+        onTap: () => _showOrderDetails(
+          context,
+          documentId: id,
+          id: _orderNumber,
+          data: data,
+        ),
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
@@ -428,6 +433,39 @@ class _OrderCard extends StatelessWidget {
 
 Future<void> _showOrderDetails(
   BuildContext context, {
+  required String documentId,
+  required String id,
+  required Map<String, dynamic> data,
+}) {
+  // Follow the order live so the sheet updates as the kitchen moves it on.
+  Stream<Map<String, dynamic>?> liveOrder;
+  try {
+    liveOrder = FirebaseFirestore.instance
+        .collection('orders')
+        .doc(documentId)
+        .snapshots()
+        .map((snapshot) => snapshot.data());
+  } catch (_) {
+    liveOrder = const Stream.empty();
+  }
+
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0xA1151820),
+    builder: (sheetContext) => StreamBuilder<Map<String, dynamic>?>(
+      stream: liveOrder,
+      initialData: data,
+      builder: (_, snapshot) =>
+          _orderDetailsSheet(sheetContext, id: id, data: snapshot.data ?? data),
+    ),
+  );
+}
+
+Widget _orderDetailsSheet(
+  BuildContext sheetContext, {
   required String id,
   required Map<String, dynamic> data,
 }) {
@@ -459,177 +497,168 @@ Future<void> _showOrderDetails(
       : savedAddress;
   final status = _OrderStatus.fromValue(statusValue);
 
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: const Color(0xA1151820),
-    builder: (sheetContext) => DraggableScrollableSheet(
-      initialChildSize: .9,
-      minChildSize: .62,
-      maxChildSize: .94,
-      expand: false,
-      builder: (_, controller) => Container(
-        decoration: const BoxDecoration(
-          color: profilePageBackground,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 11, 13, 7),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD2DCE3),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+  return DraggableScrollableSheet(
+    initialChildSize: .9,
+    minChildSize: .62,
+    maxChildSize: .94,
+    expand: false,
+    builder: (_, controller) => Container(
+      decoration: const BoxDecoration(
+        color: profilePageBackground,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 11, 13, 7),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD2DCE3),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.pop(sheetContext),
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: profilePageInk,
-                      fixedSize: const Size(38, 38),
-                    ),
-                    icon: const Icon(Icons.close_rounded, size: 19),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: () => Navigator.pop(sheetContext),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: profilePageInk,
+                    fixedSize: const Size(38, 38),
                   ),
-                ],
-              ),
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                ),
+              ],
             ),
-            Expanded(
-              child: ListView(
-                controller: controller,
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-                children: [
-                  _OrderDetailHero(
-                    orderNumber: id,
-                    status: status,
-                    statusValue: statusValue,
-                    isPickup: isPickup,
-                    etaMin: etaMin,
-                    etaMax: etaMax,
-                    createdAt: createdAt,
+          ),
+          Expanded(
+            child: ListView(
+              controller: controller,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+              children: [
+                _OrderDetailHero(
+                  orderNumber: id,
+                  status: status,
+                  statusValue: statusValue,
+                  isPickup: isPickup,
+                  etaMin: etaMin,
+                  etaMax: etaMax,
+                  createdAt: createdAt,
+                ),
+                const SizedBox(height: 14),
+                _OrderTimeline(statusValue: statusValue, isPickup: isPickup),
+                const SizedBox(height: 14),
+                _DetailSection(
+                  title: 'Your items',
+                  trailing: '${_itemCount(items)} items',
+                  child: Column(
+                    children: [
+                      for (var index = 0; index < items.length; index++) ...[
+                        _OrderItemTile(
+                          item: Map<String, dynamic>.from(items[index] as Map),
+                        ),
+                        if (index != items.length - 1)
+                          const Divider(height: 19, color: Color(0xFFE7EBEF)),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                  _OrderTimeline(statusValue: statusValue, isPickup: isPickup),
-                  const SizedBox(height: 14),
-                  _DetailSection(
-                    title: 'Your items',
-                    trailing: '${_itemCount(items)} items',
-                    child: Column(
-                      children: [
-                        for (var index = 0; index < items.length; index++) ...[
-                          _OrderItemTile(
-                            item: Map<String, dynamic>.from(
-                              items[index] as Map,
+                ),
+                const SizedBox(height: 14),
+                _DetailSection(
+                  title: isPickup ? 'Pickup details' : 'Delivery details',
+                  child: Column(
+                    children: [
+                      if (address.isNotEmpty)
+                        _InfoRow(
+                          icon: isPickup
+                              ? Icons.storefront_outlined
+                              : Icons.location_on_outlined,
+                          label: isPickup ? 'Collect from' : 'Deliver to',
+                          value: address,
+                        ),
+                      if (receiverName.isNotEmpty)
+                        _InfoRow(
+                          icon: Icons.person_outline_rounded,
+                          label: 'Customer',
+                          value: receiverName,
+                        ),
+                      if (phone.isNotEmpty)
+                        _InfoRow(
+                          icon: Icons.phone_outlined,
+                          label: 'Contact',
+                          value: phone,
+                          isLast: true,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _DetailSection(
+                  title: 'Payment summary',
+                  trailing: _humanize(paymentStatus),
+                  child: Column(
+                    children: [
+                      _PriceRow(label: 'Subtotal', value: subtotal),
+                      if (deliveryFee > 0)
+                        _PriceRow(label: 'Delivery', value: deliveryFee),
+                      if (serviceFee > 0)
+                        _PriceRow(label: 'Service fee', value: serviceFee),
+                      if (discount > 0)
+                        _PriceRow(
+                          label: 'Discount',
+                          value: -discount,
+                          isDiscount: true,
+                        ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Divider(height: 1, color: Color(0xFFE3E9EE)),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Order total',
+                                  style: TextStyle(
+                                    color: profilePageInk,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _humanize(paymentMethod),
+                                  style: const TextStyle(
+                                    color: profilePageMuted,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          if (index != items.length - 1)
-                            const Divider(height: 19, color: Color(0xFFE7EBEF)),
+                          Text(
+                            formatUsd(total),
+                            style: const TextStyle(
+                              color: AppColors.red,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                  _DetailSection(
-                    title: isPickup ? 'Pickup details' : 'Delivery details',
-                    child: Column(
-                      children: [
-                        if (address.isNotEmpty)
-                          _InfoRow(
-                            icon: isPickup
-                                ? Icons.storefront_outlined
-                                : Icons.location_on_outlined,
-                            label: isPickup ? 'Collect from' : 'Deliver to',
-                            value: address,
-                          ),
-                        if (receiverName.isNotEmpty)
-                          _InfoRow(
-                            icon: Icons.person_outline_rounded,
-                            label: 'Customer',
-                            value: receiverName,
-                          ),
-                        if (phone.isNotEmpty)
-                          _InfoRow(
-                            icon: Icons.phone_outlined,
-                            label: 'Contact',
-                            value: phone,
-                            isLast: true,
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _DetailSection(
-                    title: 'Payment summary',
-                    trailing: _humanize(paymentStatus),
-                    child: Column(
-                      children: [
-                        _PriceRow(label: 'Subtotal', value: subtotal),
-                        if (deliveryFee > 0)
-                          _PriceRow(label: 'Delivery', value: deliveryFee),
-                        if (serviceFee > 0)
-                          _PriceRow(label: 'Service fee', value: serviceFee),
-                        if (discount > 0)
-                          _PriceRow(
-                            label: 'Discount',
-                            value: -discount,
-                            isDiscount: true,
-                          ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Divider(height: 1, color: Color(0xFFE3E9EE)),
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Order total',
-                                    style: TextStyle(
-                                      color: profilePageInk,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _humanize(paymentMethod),
-                                    style: const TextStyle(
-                                      color: profilePageMuted,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              formatUsd(total),
-                              style: const TextStyle(
-                                color: AppColors.red,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );

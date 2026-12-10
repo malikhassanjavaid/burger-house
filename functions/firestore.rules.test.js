@@ -151,3 +151,27 @@ test("signed-out clients still cannot access private customer data", async () =>
     validCashOrder("customer-1"),
   ));
 });
+
+test("staff can read every order but cannot change one or promote themselves", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "admins/staff-1"), {name: "Kitchen"});
+    await setDoc(doc(context.firestore(), "orders/order-9"),
+      validCashOrder("customer-9"));
+  });
+  const staff = testEnv.authenticatedContext("staff-1").firestore();
+  const customer = testEnv.authenticatedContext("customer-1", {
+    phone_number: "+923001234567",
+  }).firestore();
+
+  await assertSucceeds(getDoc(doc(staff, "orders/order-9")));
+  await assertSucceeds(getDoc(doc(staff, "admins/staff-1")));
+  await assertFails(setDoc(doc(staff, "orders/order-9"), {
+    ...validCashOrder("customer-9"),
+    status: "delivered",
+  }));
+
+  await assertFails(getDoc(doc(customer, "orders/order-9")));
+  await assertSucceeds(getDoc(doc(customer, "admins/customer-1")));
+  await assertFails(getDoc(doc(customer, "admins/staff-1")));
+  await assertFails(setDoc(doc(customer, "admins/customer-1"), {name: "Me"}));
+});
