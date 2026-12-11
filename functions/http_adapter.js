@@ -33,6 +33,17 @@ function parseBody(body) {
  *   Verifies a Firebase ID token and returns its decoded claims.
  */
 async function handleHttpRequest(req, res, {name, handlers, verifyIdToken}) {
+  // The manager dashboard runs in a browser on another domain. Requests are
+  // authorised by the Firebase ID token header (never cookies), so any
+  // origin may call the API.
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  res.setHeader("Access-Control-Max-Age", "86400");
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return sendError(res, 405, "INVALID_ARGUMENT", "Use POST.");

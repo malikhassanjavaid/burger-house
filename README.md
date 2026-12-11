@@ -90,6 +90,26 @@ Endpoints are `POST /api/<name>` for `quoteOrder`, `createPaymentIntent`,
 ID token (`Authorization: Bearer <token>`) and use the callable wire format
 (`{"data": ...}` in, `{"result": ...}` or `{"error": ...}` out).
 
+## Manager dashboard (desktop web)
+
+A separate web app for the owner or manager, built from the same project
+(`lib/main_admin.dart`):
+
+- **Live orders**: New → Preparing → Ready / On the way → Completed, updating
+  instantly, with today's revenue and order counts. New orders are highlighted
+  and counted in the browser tab title.
+- **Sales analytics**: revenue by day, orders by hour, best sellers,
+  delivery vs pickup, card vs cash and coupon use (calculated by the server).
+- **Order history**: search, filter and copy orders as CSV for Excel.
+
+Only accounts listed in the Firestore `admins` collection can open it.
+
+```powershell
+flutter build web -t lib/main_admin.dart --output build/admin_web --dart-define-from-file=stripe.config.json
+node tools/serve_admin_web.js        # preview at http://localhost:5174
+firebase deploy --only hosting       # publish to https://burger-house-80541.web.app
+```
+
 ## Firebase phone verification setup
 
 Real SMS verification is a release prerequisite, not a client-side test mode:

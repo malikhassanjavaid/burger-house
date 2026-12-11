@@ -23,6 +23,10 @@ function fakeResponse() {
     setHeader(name, value) {
       this.headers[name] = value;
     },
+    end() {
+      this.ended = true;
+      return this;
+    },
   };
 }
 
@@ -89,6 +93,17 @@ test("returns callable error codes and hides unexpected errors", async () => {
   assert.equal(crash.statusCode, 500);
   assert.equal(crash.body.error.status, "INTERNAL");
   assert.doesNotMatch(crash.body.error.message, /secret/);
+});
+
+test("browsers may call the API from the dashboard", async () => {
+  const preflight = await call("echo", {method: "OPTIONS"});
+  assert.equal(preflight.statusCode, 204);
+  assert.equal(preflight.ended, true);
+  assert.equal(preflight.headers["Access-Control-Allow-Origin"], "*");
+  assert.match(preflight.headers["Access-Control-Allow-Headers"], /Authorization/);
+
+  const post = await call("echo", {token: "good-token", body: {data: {}}});
+  assert.equal(post.headers["Access-Control-Allow-Origin"], "*");
 });
 
 test("only POST to known endpoints is allowed", async () => {

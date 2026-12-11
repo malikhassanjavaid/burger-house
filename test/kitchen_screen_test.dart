@@ -17,7 +17,7 @@ class _FakeKitchenService extends KitchenService {
   final updates = <(String, String)>[];
 
   @override
-  Stream<List<KitchenOrder>> watchOrders() => orders.stream;
+  Stream<List<KitchenOrder>> watchOrders({int limit = 100}) => orders.stream;
 
   @override
   Future<void> updateStatus(String orderId, String status) async {

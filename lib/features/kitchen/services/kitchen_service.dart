@@ -83,6 +83,7 @@ class KitchenOrder {
     required this.totalCents,
     required this.paidByCard,
     required this.paymentStatus,
+    this.couponCode,
   });
 
   factory KitchenOrder.fromMap(String id, Map<String, dynamic> data) {
@@ -123,6 +124,7 @@ class KitchenOrder {
       totalCents: totalCents,
       paidByCard: data['paymentMethod'] == 'card_payment',
       paymentStatus: (data['paymentStatus'] as String?) ?? 'pending',
+      couponCode: data['couponCode'] as String?,
     );
   }
 
@@ -139,6 +141,7 @@ class KitchenOrder {
   final int totalCents;
   final bool paidByCard;
   final String paymentStatus;
+  final String? couponCode;
 
   bool get isFinished => OrderStatuses.isFinished(status);
   String? get nextStatus => OrderStatuses.next(status, isPickup: isPickup);
@@ -161,11 +164,11 @@ class KitchenService {
       .snapshots()
       .map((snapshot) => snapshot.exists);
 
-  /// The latest 100 orders, newest first, updating live.
-  Stream<List<KitchenOrder>> watchOrders() => _db
+  /// The latest [limit] orders, newest first, updating live.
+  Stream<List<KitchenOrder>> watchOrders({int limit = 100}) => _db
       .collection('orders')
       .orderBy('createdAt', descending: true)
-      .limit(100)
+      .limit(limit)
       .snapshots()
       .map(
         (snapshot) => [

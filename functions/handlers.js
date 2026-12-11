@@ -23,6 +23,7 @@ const {
   validatedPaymentMethod,
 } = require("./orders");
 const {assertTransition, statusUpdate} = require("./order_status");
+const {summarizeOrders, validatedRange} = require("./analytics");
 
 const ORDER_STATUSES = new Set([
   "preparing",
@@ -453,6 +454,34 @@ function createHandlers({db, auth, stripe}) {
    * listed in the server-only `admins` collection may call it. Cancelling a
    * paid card order refunds it in Stripe first.
    */
+  /** Staff accounts are listed in the server-only `admins` collection. */
+  async function assertAdmin(uid) {
+    const admin = await db.collection("admins").doc(uid).get();
+    if (!admin.exists) {
+      throw new HttpsError("permission-denied", "Only Hungry Spot staff can do this.");
+    }
+  }
+
+  /** Manager dashboard: sales figures for a date range (staff only). */
+  async function salesSummary(request) {
+    const uid = authenticatedUid(request);
+    const range = validatedRange(request.data);
+    try {
+      await assertAdmin(uid);
+      const snapshot = await db.collection("orders")
+        .where("createdAt", ">=", Timestamp.fromMillis(range.from))
+        .where("createdAt", "<", Timestamp.fromMillis(range.to))
+        .get();
+      return summarizeOrders(snapshot.docs.map((doc) => doc.data()), range);
+    } catch (error) {
+      rethrowUnexpected(
+        error,
+        "Unable to build sales summary",
+        "Sales figures could not be loaded.",
+      );
+    }
+  }
+
   async function updateOrderStatus(request) {
     const uid = authenticatedUid(request);
     const data = request.data || {};
@@ -463,10 +492,7 @@ function createHandlers({db, auth, stripe}) {
     }
 
     try {
-      const admin = await db.collection("admins").doc(uid).get();
-      if (!admin.exists) {
-        throw new HttpsError("permission-denied", "Only Hungry Spot staff can update orders.");
-      }
+      await assertAdmin(uid);
 
       const orderRef = db.collection("orders").doc(orderId);
       const snapshot = await orderRef.get();
@@ -535,6 +561,7 @@ function createHandlers({db, auth, stripe}) {
 
   return {
     quoteOrder,
+    salesSummary,
     updateOrderStatus,
     createPaymentIntent,
     verifyPaymentIntent,

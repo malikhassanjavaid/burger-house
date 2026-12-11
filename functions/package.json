@@ -6,7 +6,7 @@
     "node": "22.x"
   },
   "scripts": {
-    "test": "node --test index.test.js pricing.test.js http_adapter.test.js order_status.test.js",
+    "test": "node --test index.test.js pricing.test.js http_adapter.test.js order_status.test.js analytics.test.js",
     "test:rules": "node --test firestore.rules.test.js",
     "lint": "eslint .",
     "serve": "firebase emulators:start --only functions",

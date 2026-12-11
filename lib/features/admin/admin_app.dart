@@ -1,0 +1,317 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_loader.dart';
+import '../../core/widgets/brand_logo.dart';
+import '../kitchen/services/kitchen_service.dart';
+import 'admin_shell.dart';
+
+/// The manager dashboard app: sign in, check staff access, then the shell.
+class AdminApp extends StatelessWidget {
+  const AdminApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Hungry Spot Manager',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: const AdminGate(),
+    );
+  }
+}
+
+/// Shows the login page, a "no access" page, or the dashboard.
+class AdminGate extends StatelessWidget {
+  const AdminGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(body: Center(child: AppLoader()));
+        }
+        final user = snapshot.data;
+        if (user == null) return const AdminLoginPage();
+        return _StaffCheck(user: user);
+      },
+    );
+  }
+}
+
+class _StaffCheck extends StatefulWidget {
+  const _StaffCheck({required this.user});
+
+  final User user;
+
+  @override
+  State<_StaffCheck> createState() => _StaffCheckState();
+}
+
+class _StaffCheckState extends State<_StaffCheck> {
+  late final Stream<bool> _isStaff = KitchenService().watchIsAdmin(
+    widget.user.uid,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<bool>(
+      stream: _isStaff,
+      builder: (context, snapshot) {
+        if (!snapshot.hasData && !snapshot.hasError) {
+          return const Scaffold(body: Center(child: AppLoader()));
+        }
+        if (snapshot.data == true) return AdminShell(user: widget.user);
+        return _NoAccessPage(email: widget.user.email ?? '');
+      },
+    );
+  }
+}
+
+class AdminLoginPage extends StatefulWidget {
+  const AdminLoginPage({super.key});
+
+  @override
+  State<AdminLoginPage> createState() => _AdminLoginPageState();
+}
+
+class _AdminLoginPageState extends State<AdminLoginPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _loading = false;
+  bool _obscure = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    if (_loading || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _email.text.trim(),
+        password: _password.text,
+      );
+    } on FirebaseAuthException catch (error) {
+      setState(
+        () => _error = switch (error.code) {
+          'invalid-credential' ||
+          'wrong-password' ||
+          'user-not-found' ||
+          'invalid-email' => 'That email and password don’t match an account.',
+          'too-many-requests' =>
+            'Too many attempts. Wait a minute and try again.',
+          'network-request-failed' =>
+            'No connection. Check your internet and try again.',
+          _ => 'Sign-in failed. Please try again.',
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF6F7F9),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x0F111827),
+                    blurRadius: 30,
+                    offset: Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Form(
+                key: _formKey,
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: HungrySpotLogo(size: 72),
+                      ),
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Manager dashboard',
+                        style: TextStyle(
+                          color: AppColors.dark,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Sign in with a Hungry Spot staff account.',
+                        style: TextStyle(color: AppColors.muted, fontSize: 14),
+                      ),
+                      const SizedBox(height: 24),
+                      TextFormField(
+                        key: const ValueKey('admin-email'),
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(labelText: 'Email'),
+                        validator: (value) => (value ?? '').trim().contains('@')
+                            ? null
+                            : 'Enter your email address',
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        key: const ValueKey('admin-password'),
+                        controller: _password,
+                        obscureText: _obscure,
+                        autofillHints: const [AutofillHints.password],
+                        onFieldSubmitted: (_) => _signIn(),
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          suffixIcon: IconButton(
+                            tooltip: _obscure
+                                ? 'Show password'
+                                : 'Hide password',
+                            onPressed: () =>
+                                setState(() => _obscure = !_obscure),
+                            icon: Icon(
+                              _obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                        validator: (value) => (value ?? '').isEmpty
+                            ? 'Enter your password'
+                            : null,
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 14),
+                        Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: AppColors.redDark,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 22),
+                      SizedBox(
+                        height: 50,
+                        child: FilledButton(
+                          key: const ValueKey('admin-sign-in'),
+                          onPressed: _loading ? null : _signIn,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.red,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: _loading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Sign in'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoAccessPage extends StatelessWidget {
+  const _NoAccessPage({required this.email});
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF6F7F9),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 44,
+                  color: AppColors.muted,
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'This account isn’t staff',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.dark,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$email can order from Hungry Spot but can’t open the '
+                  'dashboard. Ask the owner to add this account to the staff '
+                  'list.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                OutlinedButton(
+                  onPressed: () => unawaited(FirebaseAuth.instance.signOut()),
+                  child: const Text('Use another account'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
