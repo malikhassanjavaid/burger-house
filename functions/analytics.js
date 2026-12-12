@@ -41,6 +41,12 @@ function toMillis(value) {
   return null;
 }
 
+/** The equally long period just before `range`, aligned to whole days. */
+function previousRange({from, to, offset}) {
+  const shift = Math.ceil((to - from) / DAY_MS) * DAY_MS;
+  return {from: from - shift, to: to - shift, offset};
+}
+
 /** "YYYY-MM-DD" in the manager's local time. */
 function localDay(ms, offset) {
   return new Date(ms + offset * 60000).toISOString().slice(0, 10);
@@ -66,7 +72,7 @@ function summarizeOrders(orders, {from, to, offset}) {
     day = next;
   }
   const byDay = new Map(days.map((day) => [day, {day, revenueCents: 0, orders: 0}]));
-  const byHour = Array.from({length: 24}, (_, hour) => ({hour, orders: 0}));
+  const byHour = Array.from({length: 24}, (_, hour) => ({hour, orders: 0, revenueCents: 0}));
   const items = new Map();
   const coupons = new Map();
 
@@ -109,7 +115,9 @@ function summarizeOrders(orders, {from, to, offset}) {
       day.orders += 1;
       day.revenueCents += total;
     }
-    byHour[localHour(createdMs, offset)].orders += 1;
+    const hour = byHour[localHour(createdMs, offset)];
+    hour.orders += 1;
+    hour.revenueCents += total;
 
     for (const line of order.items || []) {
       const key = line.menuItemId || line.name;
@@ -149,4 +157,4 @@ function summarizeOrders(orders, {from, to, offset}) {
   };
 }
 
-module.exports = {summarizeOrders, validatedRange};
+module.exports = {previousRange, summarizeOrders, validatedRange};

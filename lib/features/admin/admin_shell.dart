@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_theme.dart';
-import '../../core/widgets/brand_logo.dart';
 import '../kitchen/services/kitchen_service.dart';
 import 'pages/analytics_page.dart';
 import 'pages/live_board_page.dart';
@@ -60,12 +58,12 @@ class _AdminShellState extends State<AdminShell> {
       title: _newOrders > 0
           ? '($_newOrders) New orders · Hungry Spot Manager'
           : 'Hungry Spot Manager',
-      color: AppColors.red,
+      color: DashboardColors.red,
       child: Scaffold(
-        backgroundColor: dashboardBackground,
+        backgroundColor: DashboardColors.page,
         body: LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxWidth < 900;
+            final compact = constraints.maxWidth < 1000;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -104,41 +102,33 @@ class _Sidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (AdminSection.live, Icons.dashboard_outlined, 'Live orders'),
-      (AdminSection.analytics, Icons.insights_rounded, 'Sales analytics'),
-      (AdminSection.history, Icons.receipt_long_outlined, 'Order history'),
+      (AdminSection.live, Icons.dashboard_rounded, 'Live orders'),
+      (AdminSection.analytics, Icons.bar_chart_rounded, 'Sales analytics'),
+      (AdminSection.history, Icons.receipt_long_rounded, 'Order history'),
     ];
     return Container(
-      width: compact ? 76 : 240,
+      width: compact ? 84 : 232,
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(right: BorderSide(color: dashboardLine)),
+        border: Border(right: BorderSide(color: DashboardColors.line)),
       ),
       padding: EdgeInsets.fromLTRB(
-        compact ? 12 : 16,
-        20,
-        compact ? 12 : 16,
-        16,
+        compact ? 12 : 18,
+        compact ? 24 : 32,
+        compact ? 12 : 18,
+        22,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: compact ? Alignment.center : Alignment.centerLeft,
-            child: HungrySpotLogo(size: compact ? 48 : 84),
-          ),
-          if (!compact) ...[
-            const SizedBox(height: 4),
-            const Text(
-              'Manager dashboard',
-              style: TextStyle(
-                color: dashboardMuted,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
+          Padding(
+            padding: EdgeInsets.only(left: compact ? 0 : 12),
+            child: Align(
+              alignment: compact ? Alignment.center : Alignment.centerLeft,
+              child: DashboardLogo(width: compact ? 58 : 124),
             ),
-          ],
-          const SizedBox(height: 24),
+          ),
+          SizedBox(height: compact ? 30 : 40),
           for (final (value, icon, label) in items) ...[
             _NavItem(
               key: ValueKey('admin-nav-${value.name}'),
@@ -156,12 +146,15 @@ class _Sidebar extends StatelessWidget {
           const Spacer(),
           if (!compact && email.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 6),
+              padding: const EdgeInsets.only(left: 14, bottom: 8),
               child: Text(
                 email,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: dashboardMuted, fontSize: 12.5),
+                style: const TextStyle(
+                  color: DashboardColors.muted,
+                  fontSize: 13,
+                ),
               ),
             ),
           _NavItem(
@@ -197,7 +190,7 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.red : AppColors.dark;
+    final color = selected ? DashboardColors.redDeep : const Color(0xFF5F5558);
     final content = Row(
       mainAxisAlignment: compact
           ? MainAxisAlignment.center
@@ -206,8 +199,8 @@ class _NavItem extends StatelessWidget {
         Badge(
           isLabelVisible: compact && badge != null,
           label: Text('${badge ?? ''}'),
-          backgroundColor: AppColors.red,
-          child: Icon(icon, size: 21, color: color),
+          backgroundColor: DashboardColors.red,
+          child: Icon(icon, size: 22, color: color),
         ),
         if (!compact) ...[
           const SizedBox(width: 12),
@@ -216,24 +209,27 @@ class _NavItem extends StatelessWidget {
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 14,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                fontSize: 14.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ),
           if (badge != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              key: const ValueKey('admin-new-badge'),
+              constraints: const BoxConstraints(minWidth: 24),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: AppColors.red,
-                borderRadius: BorderRadius.circular(20),
+                color: DashboardColors.red,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                '$badge new',
+                '$badge',
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -245,14 +241,14 @@ class _NavItem extends StatelessWidget {
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? AppColors.blush : Colors.transparent,
+        color: selected ? DashboardColors.blush : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 0 : 12,
+              horizontal: compact ? 0 : 14,
               vertical: 12,
             ),
             child: content,

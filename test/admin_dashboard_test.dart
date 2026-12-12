@@ -8,6 +8,7 @@ import 'package:flutter_application_1/features/admin/admin_shell.dart';
 import 'package:flutter_application_1/features/admin/pages/order_history_page.dart';
 import 'package:flutter_application_1/features/admin/services/admin_analytics_service.dart';
 import 'package:flutter_application_1/features/admin/widgets/charts.dart';
+import 'package:flutter_application_1/features/admin/widgets/dashboard_widgets.dart';
 import 'package:flutter_application_1/features/kitchen/services/kitchen_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,6 +41,7 @@ class _FakeAnalytics extends AdminAnalyticsService {
       'orders': 5,
       'averageOrderCents': 2510,
       'cancelledOrders': 1,
+      'previous': {'revenueCents': 10000, 'orders': 4},
       'cancellationRate': 1 / 6,
       'discountCents': 300,
       'delivery': {'orders': 3, 'revenueCents': 9000},
@@ -79,12 +81,19 @@ KitchenOrder _order(
     'deliveryAddress': '42 Mall Road',
     'paymentMethod': 'cash_on_delivery',
     'paymentStatus': 'pending',
+    'subtotalCents': 2500,
+    'deliveryFeeCents': 324,
     'totalCents': 2824,
     'items': [
       {'name': 'Pepperoni Pizza', 'quantity': 1, 'size': 'Medium'},
     ],
   });
 }
+
+Finder _badge(String count) => find.descendant(
+  of: find.byKey(const ValueKey('admin-new-badge')),
+  matching: find.text(count),
+);
 
 Future<void> _desktop(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;
@@ -94,7 +103,7 @@ Future<void> _desktop(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('live board sorts orders into columns and flags new ones', (
+  testWidgets('live page shows today, filters by stage and flags new orders', (
     tester,
   ) async {
     await _desktop(tester);
@@ -122,12 +131,30 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('New'), findsWidgets);
-    expect(find.text('Completed today'), findsOneWidget);
+    expect(find.text('Active orders'), findsOneWidget);
+    expect(find.text('Best sellers'), findsOneWidget);
     expect(find.text('Revenue today'), findsOneWidget);
     // Four orders today, none cancelled: 4 × $28.24.
     expect(find.text('\$112.96'), findsOneWidget);
-    expect(find.text('1 new'), findsOneWidget);
+    expect(_badge('1'), findsOneWidget);
+    // Finished orders leave the active list.
+    expect(find.text('HS-A'), findsOneWidget);
+    expect(find.text('HS-D'), findsNothing);
+
+    // A stage tile narrows the list; clicking it again clears that.
+    await tester.tap(find.byKey(const ValueKey('stage-completed')));
+    await tester.pump();
+    expect(find.text('HS-D'), findsOneWidget);
+    expect(find.text('HS-A'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('stage-completed')));
+    await tester.pump();
+
+    await tester.enterText(find.byKey(const ValueKey('live-search')), 'hs-b');
+    await tester.pump();
+    expect(find.text('HS-B'), findsOneWidget);
+    expect(find.text('HS-A'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('live-search')), '');
+    await tester.pump();
 
     // A new order arrives while the board is open.
     orders.add([
@@ -140,20 +167,97 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump();
-    expect(find.text('2 new'), findsOneWidget);
+    expect(_badge('2'), findsOneWidget);
     expect(find.textContaining('New order HS-E'), findsOneWidget);
 
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('kitchen-advance-a')),
-    );
+    await tester.ensureVisible(find.byKey(const ValueKey('live-advance-a')));
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('kitchen-advance-a')));
+    await tester.tap(find.byKey(const ValueKey('live-advance-a')));
     await tester.pump();
     expect(kitchen.updates, [('a', 'preparing')]);
 
     await tester.pump(const Duration(seconds: 6));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('clicking an order opens its full details', (tester) async {
+    await _desktop(tester);
+    final orders = StreamController<List<KitchenOrder>>.broadcast();
+    addTearDown(orders.close);
+    final kitchen = _FakeKitchen(orders);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AdminShell(
+          user: null,
+          kitchenService: kitchen,
+          analyticsService: _FakeAnalytics(),
+        ),
+      ),
+    );
+    orders.add([_order('a')]);
+    await tester.pump();
+    await tester.pump();
+    await tester.ensureVisible(find.text('HS-A'));
+    await tester.tap(find.text('HS-A'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('42 Mall Road'), findsOneWidget);
+    expect(find.text('+923001234567'), findsOneWidget);
+    expect(find.text('Delivery fee'), findsOneWidget);
+    expect(find.text('Cash, to collect'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('details-advance')));
+    await tester.pump();
+    expect(kitchen.updates, [('a', 'preparing')]);
+
+    // The open panel follows the change.
+    orders.add([_order('a', status: 'preparing')]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Send out for delivery'), findsOneWidget);
+
+    // Cancelling asks first.
+    await tester.tap(find.byKey(const ValueKey('details-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel HS-A?'), findsOneWidget);
+    expect(kitchen.updates, hasLength(1));
+    await tester.tap(find.text('Keep order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('details-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('42 Mall Road'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 6));
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [760.0, 1024.0, 1920.0]) {
+    testWidgets('every page fits a ${width.round()} px window', (tester) async {
+      await _desktop(tester);
+      tester.view.physicalSize = Size(width, 800);
+      final orders = StreamController<List<KitchenOrder>>.broadcast();
+      addTearDown(orders.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: AdminShell(
+            user: null,
+            kitchenService: _FakeKitchen(orders),
+            analyticsService: _FakeAnalytics(),
+          ),
+        ),
+      );
+      for (final section in ['live', 'analytics', 'history']) {
+        await tester.tap(find.byKey(ValueKey('admin-nav-$section')));
+        await tester.pump();
+        orders.add([_order('a'), _order('b', status: 'preparing')]);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: section);
+      }
+    });
+  }
 
   testWidgets('analytics shows server figures and reloads per range', (
     tester,
@@ -177,12 +281,18 @@ void main() {
     expect(find.text('\$125.50'), findsOneWidget);
     expect(find.text('Pepperoni Pizza'), findsOneWidget);
     expect(find.text('HUNGRY10'), findsOneWidget);
-    expect(find.text('Busiest: 7pm–8pm'), findsOneWidget);
-    expect(find.byType(ColumnChart), findsNWidgets(2));
+    expect(find.text('Busiest from 7pm to 8pm'), findsOneWidget);
+    expect(find.byType(ColumnChart), findsOneWidget);
     expect(find.text('Delivery · 72%'), findsOneWidget);
-    // Last 7 days = 7 local days ending tomorrow at midnight.
+    expect(
+      find.textContaining('more than the 7 days before', findRichText: true),
+      findsOneWidget,
+    );
+    // Last 7 days = the 6 days before today, from midnight, until now.
     final (from, to) = analytics.ranges.single;
-    expect(to.difference(from).inDays, 7);
+    final now = DateTime.now();
+    expect(from, DateTime(now.year, now.month, now.day - 6));
+    expect(to.difference(now).inMinutes.abs(), lessThan(2));
 
     await tester.tap(find.text('Last 30 days'));
     await tester.pump();
@@ -250,6 +360,12 @@ void main() {
     final csv = ordersToCsv([_order('x', name: 'Doe, "J"')]);
     expect(csv.split('\n').first, startsWith('Order,Placed,Status'));
     expect(csv, contains('"Doe, ""J"""'));
+  });
+
+  test('money has thousands separators', () {
+    expect(usd(4812.3), '\$4,812.30');
+    expect(usd(1234567), '\$1,234,567.00');
+    expect(usd(9.5), '\$9.50');
   });
 
   test('axis maximum rounds up to a clean number', () {

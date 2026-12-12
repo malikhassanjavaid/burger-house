@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const {summarizeOrders, validatedRange} = require("./analytics");
+const {previousRange, summarizeOrders, validatedRange} = require("./analytics");
 
 const DAY = 24 * 60 * 60 * 1000;
 // 1 Dec 2026 00:00 in Pakistan (UTC+5).
@@ -39,11 +39,22 @@ test("summarises revenue, splits, days, hours, items and coupons", () => {
   assert.deepEqual(summary.byDay.map((d) => d.day), ["2026-12-01", "2026-12-02", "2026-12-03"]);
   assert.deepEqual(summary.byDay.map((d) => d.revenueCents), [3000, 0, 500]);
   assert.equal(summary.byHour[13].orders, 2);
+  assert.equal(summary.byHour[13].revenueCents, 3000);
   assert.equal(summary.byHour[20].orders, 1);
   assert.equal(summary.topItems[0].name, "Classic Cheese Pizza");
   assert.equal(summary.topItems[1].quantity, 4);
   assert.equal(summary.topItems[1].revenueCents, 1199);
   assert.deepEqual(summary.coupons, [{code: "HUNGRY10", orders: 1, discountCents: 200}]);
+});
+
+test("compares with the period of the same length just before", () => {
+  // Today until 6pm is compared with yesterday until 6pm.
+  const today = {from: 10 * DAY, to: 10 * DAY + 18 * 3600000, offset: 300};
+  assert.deepEqual(previousRange(today),
+    {from: 9 * DAY, to: 9 * DAY + 18 * 3600000, offset: 300});
+  // Six full days plus part of today is compared as seven days.
+  const week = {from: 10 * DAY, to: 16.5 * DAY, offset: 0};
+  assert.deepEqual(previousRange(week), {from: 3 * DAY, to: 9.5 * DAY, offset: 0});
 });
 
 test("rejects bad or oversized ranges", () => {

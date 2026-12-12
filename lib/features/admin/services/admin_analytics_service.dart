@@ -55,8 +55,10 @@ class SalesSummary {
     required this.cash,
     required this.byDay,
     required this.ordersByHour,
+    required this.revenueCentsByHour,
     required this.topItems,
     required this.coupons,
+    this.previousCents,
   });
 
   factory SalesSummary.fromMap(Map<String, dynamic> map) {
@@ -65,14 +67,20 @@ class SalesSummary {
         ((map[key] as List?) ?? const []).whereType<Map>().toList();
 
     final hours = List<int>.filled(24, 0);
+    final hourCents = List<int>.filled(24, 0);
     for (final entry in listOf('byHour')) {
       final hour = (entry['hour'] as num?)?.toInt() ?? -1;
       if (hour >= 0 && hour < 24) {
         hours[hour] = (entry['orders'] as num?)?.toInt() ?? 0;
+        hourCents[hour] = (entry['revenueCents'] as num?)?.toInt() ?? 0;
       }
     }
 
+    final previous = map['previous'];
     return SalesSummary(
+      previousCents: previous is Map
+          ? (previous['revenueCents'] as num?)?.toInt()
+          : null,
       revenueCents: intOf('revenueCents'),
       orders: intOf('orders'),
       averageOrderCents: intOf('averageOrderCents'),
@@ -92,6 +100,7 @@ class SalesSummary {
           ),
       ],
       ordersByHour: hours,
+      revenueCentsByHour: hourCents,
       topItems: [
         for (final entry in listOf('topItems'))
           TopItem(
@@ -123,6 +132,10 @@ class SalesSummary {
   final SalesSplit cash;
   final List<DaySales> byDay;
   final List<int> ordersByHour;
+  final List<int> revenueCentsByHour;
+
+  /// Revenue of the equally long period just before this one.
+  final int? previousCents;
   final List<TopItem> topItems;
   final List<CouponUse> coupons;
 }

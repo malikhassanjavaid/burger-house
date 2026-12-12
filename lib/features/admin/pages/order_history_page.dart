@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_loader.dart';
 import '../../../core/widgets/app_notification.dart';
 import '../../kitchen/services/kitchen_service.dart';
 import '../../kitchen/widgets/kitchen_order_card.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../widgets/order_details_panel.dart';
 
 enum HistoryFilter { all, active, completed, cancelled }
 
@@ -35,12 +34,6 @@ String _dateTime(DateTime? value) {
   String two(int n) => n.toString().padLeft(2, '0');
   return '${two(local.day)}/${two(local.month)}/${local.year} '
       '${two(local.hour)}:${two(local.minute)}';
-}
-
-String _payment(KitchenOrder order) {
-  if (order.paymentStatus == 'refunded') return 'Card · refunded';
-  if (order.paidByCard) return 'Card';
-  return order.paymentStatus == 'paid' ? 'Cash · collected' : 'Cash';
 }
 
 /// CSV of [orders] for Excel or Google Sheets.
@@ -72,7 +65,7 @@ String ordersToCsv(List<KitchenOrder> orders) {
         _dateTime(order.createdAt),
         OrderStatuses.label(order.status),
         order.isPickup ? 'Pickup' : 'Delivery',
-        _payment(order),
+        paymentLabel(order),
         order.customerName,
         order.phone,
         order.isPickup ? '' : order.address,
@@ -107,16 +100,9 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
     super.dispose();
   }
 
-  List<KitchenOrder> _visible(List<KitchenOrder> orders) {
-    final query = _search.text.trim().toLowerCase();
-    return orders.where((order) {
-      if (!_filter.matches(order)) return false;
-      if (query.isEmpty) return true;
-      return order.orderNumber.toLowerCase().contains(query) ||
-          order.customerName.toLowerCase().contains(query) ||
-          order.phone.replaceAll(' ', '').contains(query.replaceAll(' ', ''));
-    }).toList();
-  }
+  List<KitchenOrder> _visible(List<KitchenOrder> orders) => orders
+      .where((o) => _filter.matches(o) && orderMatches(o, _search.text))
+      .toList();
 
   Future<void> _copyCsv(List<KitchenOrder> orders) async {
     await Clipboard.setData(ClipboardData(text: ordersToCsv(orders)));
@@ -124,45 +110,9 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
     AppNotification.show(
       context,
       message:
-          'Copied ${orders.length} order${orders.length == 1 ? '' : 's'} as '
-          'CSV. Paste into Excel or Google Sheets.',
+          'Copied ${countOf(orders.length, 'order')}. '
+          'Paste into Excel or Google Sheets.',
       tone: AppNotificationTone.success,
-    );
-  }
-
-  void _open(KitchenOrder order) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        insetPadding: const EdgeInsets.all(24),
-        backgroundColor: Colors.transparent,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          // Live, so the dialog reflects changes made from here or elsewhere.
-          child: StreamBuilder<List<KitchenOrder>>(
-            stream: widget.service.watchOrders(limit: 300),
-            initialData: [order],
-            builder: (context, snapshot) {
-              final current = (snapshot.data ?? [order]).firstWhere(
-                (o) => o.id == order.id,
-                orElse: () => order,
-              );
-              return SingleChildScrollView(
-                child: KitchenOrderCard(
-                  order: current,
-                  updating: false,
-                  onMove: (status) => KitchenActions.move(
-                    dialogContext,
-                    widget.service,
-                    current,
-                    status,
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
     );
   }
 
@@ -174,68 +124,48 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
         final orders = snapshot.data ?? const <KitchenOrder>[];
         final visible = _visible(orders);
         return ListView(
-          padding: const EdgeInsets.fromLTRB(28, 24, 28, 32),
+          padding: const EdgeInsets.fromLTRB(32, 30, 32, 34),
           children: [
-            const Text(
-              'Order history',
-              style: TextStyle(
-                color: AppColors.dark,
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -.6,
+            DashboardHeader(
+              title: 'Order history',
+              subtitle: 'The latest 300 orders',
+              trailing: DashboardSearchField(
+                key: const ValueKey('history-search'),
+                controller: _search,
+                onChanged: () => setState(() {}),
               ),
             ),
-            const SizedBox(height: 4),
-            const Text(
-              'The latest 300 orders. Click an order for details.',
-              style: TextStyle(color: dashboardMuted, fontSize: 14),
-            ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 22),
             Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
               runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                SizedBox(
-                  width: 320,
-                  child: TextField(
-                    key: const ValueKey('history-search'),
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      hintText: 'Search order, name or phone',
-                      prefixIcon: Icon(Icons.search_rounded),
-                      contentPadding: EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-                SegmentedButton<HistoryFilter>(
-                  segments: [
-                    for (final filter in HistoryFilter.values)
-                      ButtonSegment(value: filter, label: Text(filter.label)),
-                  ],
-                  selected: {_filter},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) =>
-                      setState(() => _filter = selection.first),
-                  style: SegmentedButton.styleFrom(
-                    selectedBackgroundColor: AppColors.dark,
-                    selectedForegroundColor: Colors.white,
-                    textStyle: const TextStyle(
-                      fontFamily: AppTypography.fontFamily,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                DashboardSegments<HistoryFilter>(
+                  values: HistoryFilter.values,
+                  selected: _filter,
+                  label: (filter) => filter.label,
+                  onSelect: (filter) => setState(() => _filter = filter),
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('history-export'),
                   onPressed: visible.isEmpty ? null : () => _copyCsv(visible),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: DashboardColors.ink,
+                    backgroundColor: Colors.white,
+                    minimumSize: const Size(0, 46),
+                    side: const BorderSide(color: DashboardColors.line),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
                   icon: const Icon(Icons.content_copy_rounded, size: 18),
-                  label: Text('Copy ${visible.length} as CSV'),
+                  label: Text('Copy ${visible.length} for Excel'),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             if (snapshot.hasError)
               const KitchenMessage(
                 icon: Icons.cloud_off_outlined,
@@ -248,7 +178,11 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                 child: Center(child: AppLoader()),
               )
             else
-              _OrdersTable(orders: visible, onOpen: _open),
+              _OrdersTable(
+                orders: visible,
+                onOpen: (order) =>
+                    showOrderDetails(context, widget.service, order),
+              ),
           ],
         );
       },
@@ -262,120 +196,139 @@ class _OrdersTable extends StatelessWidget {
   final List<KitchenOrder> orders;
   final ValueChanged<KitchenOrder> onOpen;
 
-  static const _columns = [
-    ('Order', 2),
-    ('Placed', 2),
-    ('Customer', 3),
-    ('Type', 2),
-    ('Payment', 2),
-    ('Status', 2),
-    ('Total', 2),
-  ];
+  static const _minWidth = 860.0;
+
+  static Widget _cells(List<Widget> cells) => Row(
+    children: [
+      Expanded(flex: 11, child: cells[0]),
+      const SizedBox(width: 14),
+      Expanded(flex: 11, child: cells[1]),
+      const SizedBox(width: 14),
+      SizedBox(width: 138, child: cells[2]),
+      SizedBox(width: 136, child: cells[3]),
+      SizedBox(width: 108, child: cells[4]),
+      SizedBox(width: 82, child: cells[5]),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
-    Widget cell(int flex, Widget child) => Expanded(flex: flex, child: child);
-    const header = TextStyle(
-      color: dashboardMuted,
-      fontSize: 12.5,
-      fontWeight: FontWeight.w700,
+    const head = TextStyle(color: DashboardColors.muted, fontSize: 13.5);
+    const body = TextStyle(
+      color: DashboardColors.ink,
+      fontSize: 14,
+      height: 1.35,
     );
-    const body = TextStyle(color: AppColors.dark, fontSize: 13.5);
+    const small = TextStyle(color: DashboardColors.muted, fontSize: 12.5);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: dashboardLine),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-            child: Row(
-              children: [
-                for (final (label, flex) in _columns)
-                  cell(
-                    flex,
-                    Text(
-                      label,
-                      textAlign: label == 'Total'
-                          ? TextAlign.right
-                          : TextAlign.left,
-                      style: header,
+    Widget row(KitchenOrder order) {
+      final first = order.items.isEmpty ? null : order.items.first;
+      return Material(
+        key: ValueKey('history-row-${order.id}'),
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => onOpen(order),
+          hoverColor: DashboardColors.page,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 61),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: DashboardColors.line)),
+            ),
+            child: _cells([
+              Row(
+                children: [
+                  FoodPhoto(menuItemId: first?.menuItemId, name: first?.name),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.customerName.isEmpty
+                              ? order.phone
+                              : order.customerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: body.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          order.orderNumber,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: small,
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
+                ],
+              ),
+              Text(
+                itemsLine(order),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: body,
+              ),
+              Text(_dateTime(order.createdAt), style: body),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(order.isPickup ? 'Pickup' : 'Delivery', style: body),
+                  Text(
+                    paymentLabel(order),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: small,
+                  ),
+                ],
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: StagePill(status: order.status),
+              ),
+              Text(
+                usd(order.totalCents / 100),
+                textAlign: TextAlign.right,
+                style: body.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ]),
           ),
-          const Divider(height: 1, color: dashboardLine),
-          if (orders.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Text(
-                'No orders match. Try a different search or filter.',
-                style: TextStyle(color: dashboardMuted, fontSize: 14),
+        ),
+      );
+    }
+
+    final table = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _cells(const [
+            Text('Order', style: head),
+            Text('Items', style: head),
+            Text('Placed', style: head),
+            Text('Type', style: head),
+            Text('Stage', style: head),
+            Text('Total', textAlign: TextAlign.right, style: head),
+          ]),
+        ),
+        if (orders.isEmpty)
+          const DashboardEmpty(
+            'No orders match. Try a different search or filter.',
+          ),
+        for (final order in orders) row(order),
+      ],
+    );
+    return DashboardPanel(
+      child: LayoutBuilder(
+        builder: (context, constraints) => constraints.maxWidth >= _minWidth
+            ? table
+            : SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: _minWidth, child: table),
               ),
-            ),
-          for (final order in orders)
-            InkWell(
-              key: ValueKey('history-row-${order.id}'),
-              onTap: () => onOpen(order),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: dashboardLine)),
-                ),
-                child: Row(
-                  children: [
-                    cell(
-                      2,
-                      Text(
-                        order.orderNumber,
-                        style: body.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    cell(2, Text(_dateTime(order.createdAt), style: body)),
-                    cell(
-                      3,
-                      Text(
-                        order.customerName.isEmpty
-                            ? order.phone
-                            : '${order.customerName} · ${order.phone}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: body,
-                      ),
-                    ),
-                    cell(
-                      2,
-                      Text(order.isPickup ? 'Pickup' : 'Delivery', style: body),
-                    ),
-                    cell(2, Text(_payment(order), style: body)),
-                    cell(
-                      2,
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: KitchenStatusPill(status: order.status),
-                      ),
-                    ),
-                    cell(
-                      2,
-                      Text(
-                        formatUsd(order.totalCents / 100),
-                        textAlign: TextAlign.right,
-                        style: body.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }

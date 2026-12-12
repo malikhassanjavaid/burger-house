@@ -59,8 +59,12 @@ class KitchenOrderItem {
     required this.quantity,
     required this.details,
     required this.instructions,
+    this.menuItemId,
+    this.totalCents = 0,
   });
 
+  final String? menuItemId;
+  final int totalCents;
   final String name;
   final int quantity;
   final String details;
@@ -84,13 +88,23 @@ class KitchenOrder {
     required this.paidByCard,
     required this.paymentStatus,
     this.couponCode,
+    this.subtotalCents = 0,
+    this.deliveryFeeCents = 0,
+    this.serviceFeeCents = 0,
+    this.discountCents = 0,
+    this.prepStartedAt,
+    this.prepFinishedAt,
   });
 
   factory KitchenOrder.fromMap(String id, Map<String, dynamic> data) {
     final rawItems = (data['items'] as List?) ?? const [];
-    final totalCents =
-        (data['totalCents'] as num?)?.toInt() ??
-        (((data['total'] as num?) ?? 0) * 100).round();
+    // Older orders store dollars only; newer ones also store cents.
+    int centsOf(Map<dynamic, dynamic> map, String key) =>
+        (map['${key}Cents'] as num?)?.toInt() ??
+        (((map[key] as num?) ?? 0) * 100).round();
+    final history = (data['statusHistory'] as Map?) ?? const {};
+    DateTime? reached(String status) =>
+        (history[status] as Timestamp?)?.toDate();
     return KitchenOrder(
       id: id,
       orderNumber: (data['orderNumber'] as String?) ?? id,
@@ -119,9 +133,19 @@ class KitchenOrder {
                 ),
               ].join(', '),
               instructions: (raw['instructions'] as String?)?.trim() ?? '',
+              menuItemId: raw['menuItemId'] as String?,
+              totalCents: centsOf(raw, 'totalPrice'),
             ),
       ],
-      totalCents: totalCents,
+      totalCents: centsOf(data, 'total'),
+      subtotalCents: centsOf(data, 'subtotal'),
+      deliveryFeeCents: centsOf(data, 'deliveryFee'),
+      serviceFeeCents: centsOf(data, 'serviceFee'),
+      discountCents: centsOf(data, 'discount'),
+      prepStartedAt: reached(OrderStatuses.preparing),
+      prepFinishedAt:
+          reached(OrderStatuses.outForDelivery) ??
+          reached(OrderStatuses.readyForPickup),
       paidByCard: data['paymentMethod'] == 'card_payment',
       paymentStatus: (data['paymentStatus'] as String?) ?? 'pending',
       couponCode: data['couponCode'] as String?,
@@ -142,6 +166,14 @@ class KitchenOrder {
   final bool paidByCard;
   final String paymentStatus;
   final String? couponCode;
+  final int subtotalCents;
+  final int deliveryFeeCents;
+  final int serviceFeeCents;
+  final int discountCents;
+
+  /// When the kitchen started and finished cooking, if it has.
+  final DateTime? prepStartedAt;
+  final DateTime? prepFinishedAt;
 
   bool get isFinished => OrderStatuses.isFinished(status);
   String? get nextStatus => OrderStatuses.next(status, isPickup: isPickup);

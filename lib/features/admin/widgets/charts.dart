@@ -2,16 +2,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
+import 'dashboard_widgets.dart';
 
 /// Chart colours. Single-series charts use the brand red; two-way splits pair
-/// it with blue. The pair passes colour-blind separation checks.
+/// it with a deeper brand yellow. The pair passes colour-blind separation
+/// checks, and every split is also labelled with its name and value.
 abstract final class ChartColors {
-  static const primary = Color(0xFFF23846);
-  static const secondary = Color(0xFF3B6FD8);
-  static const grid = Color(0xFFECEEF1);
-  static const axisText = Color(0xFF6B7280);
-  static const ink = AppColors.dark;
+  static const primary = DashboardColors.red;
+  static const secondary = Color(0xFFE0A800);
+  static const grid = DashboardColors.line;
+  static const axisText = DashboardColors.muted;
+  static const ink = DashboardColors.ink;
 }
 
 class ChartPoint {
@@ -127,7 +128,7 @@ class ColumnChart extends StatelessWidget {
                           child: Container(
                             height: 1,
                             color: i == 0
-                                ? const Color(0xFFD9DCE1)
+                                ? const Color(0xFFD9D1D4)
                                 : ChartColors.grid,
                           ),
                         ),
@@ -205,80 +206,6 @@ class ColumnChart extends StatelessWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-/// Ranked horizontal bars with the name on the left and one value at the end.
-class RankedBars extends StatelessWidget {
-  const RankedBars({super.key, required this.rows, required this.format});
-
-  final List<({String name, double value, String tooltip})> rows;
-  final String Function(double value) format;
-
-  @override
-  Widget build(BuildContext context) {
-    final maxValue = rows.fold<double>(0, (m, r) => math.max(m, r.value));
-    return Column(
-      children: [
-        for (final row in rows)
-          Tooltip(
-            message: row.tooltip,
-            waitDuration: Duration.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 170,
-                    child: Text(
-                      row.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ChartColors.ink,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // The bar shrinks to make room for the value, so the label
-                  // is never clipped.
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: maxValue <= 0
-                            ? 0.01
-                            : math.max(.01, row.value / maxValue),
-                        child: Container(
-                          height: 18,
-                          decoration: const BoxDecoration(
-                            color: ChartColors.primary,
-                            borderRadius: BorderRadius.horizontal(
-                              right: Radius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    format(row.value),
-                    style: const TextStyle(
-                      color: ChartColors.ink,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

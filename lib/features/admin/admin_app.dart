@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_loader.dart';
-import '../../core/widgets/brand_logo.dart';
 import '../kitchen/services/kitchen_service.dart';
 import 'admin_shell.dart';
+import 'widgets/dashboard_widgets.dart';
 
 /// The manager dashboard app: sign in, check staff access, then the shell.
 class AdminApp extends StatelessWidget {
@@ -127,132 +127,172 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F7F9),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0F111827),
-                    blurRadius: 30,
-                    offset: Offset(0, 12),
+    final form = Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Form(
+            key: _formKey,
+            child: AutofillGroup(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: DashboardLogo(width: 150),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Manager dashboard',
+                    style: TextStyle(
+                      color: AppColors.dark,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Sign in with a Hungry Spot staff account.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 14),
+                  ),
+                  const SizedBox(height: 24),
+                  TextFormField(
+                    key: const ValueKey('admin-email'),
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                    validator: (value) => (value ?? '').trim().contains('@')
+                        ? null
+                        : 'Enter your email address',
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    key: const ValueKey('admin-password'),
+                    controller: _password,
+                    obscureText: _obscure,
+                    autofillHints: const [AutofillHints.password],
+                    onFieldSubmitted: (_) => _signIn(),
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      suffixIcon: IconButton(
+                        tooltip: _obscure ? 'Show password' : 'Hide password',
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                    validator: (value) =>
+                        (value ?? '').isEmpty ? 'Enter your password' : null,
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: AppColors.redDark,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton(
+                      key: const ValueKey('admin-sign-in'),
+                      onPressed: _loading ? null : _signIn,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: DashboardColors.red,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: _loading
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.4,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Sign in'),
+                    ),
                   ),
                 ],
-              ),
-              child: Form(
-                key: _formKey,
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: HungrySpotLogo(size: 72),
-                      ),
-                      const SizedBox(height: 24),
-                      const Text(
-                        'Manager dashboard',
-                        style: TextStyle(
-                          color: AppColors.dark,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Sign in with a Hungry Spot staff account.',
-                        style: TextStyle(color: AppColors.muted, fontSize: 14),
-                      ),
-                      const SizedBox(height: 24),
-                      TextFormField(
-                        key: const ValueKey('admin-email'),
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(labelText: 'Email'),
-                        validator: (value) => (value ?? '').trim().contains('@')
-                            ? null
-                            : 'Enter your email address',
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const ValueKey('admin-password'),
-                        controller: _password,
-                        obscureText: _obscure,
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _signIn(),
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          suffixIcon: IconButton(
-                            tooltip: _obscure
-                                ? 'Show password'
-                                : 'Hide password',
-                            onPressed: () =>
-                                setState(() => _obscure = !_obscure),
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                          ),
-                        ),
-                        validator: (value) => (value ?? '').isEmpty
-                            ? 'Enter your password'
-                            : null,
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 14),
-                        Text(
-                          _error!,
-                          style: const TextStyle(
-                            color: AppColors.redDark,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 22),
-                      SizedBox(
-                        height: 50,
-                        child: FilledButton(
-                          key: const ValueKey('admin-sign-in'),
-                          onPressed: _loading ? null : _signIn,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.red,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: _loading
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.4,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text('Sign in'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ),
           ),
         ),
+      ),
+    );
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: form),
+            if (constraints.maxWidth >= 960)
+              const Expanded(child: _SignInBanner()),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The brand side of the sign-in page on wide screens.
+class _SignInBanner extends StatelessWidget {
+  const _SignInBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(48),
+      decoration: BoxDecoration(
+        color: DashboardColors.red,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Center(
+              child: ExcludeSemantics(
+                child: Image.asset(
+                  'assets/images/firehouse_burger-cutout.webp',
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 32),
+          const Text(
+            'See every order as it arrives.',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 36,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1.2,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Start orders, send them out and see today’s sales in one place.',
+            style: TextStyle(color: Colors.white, fontSize: 16, height: 1.45),
+          ),
+        ],
       ),
     );
   }
@@ -266,7 +306,7 @@ class _NoAccessPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F7F9),
+      backgroundColor: DashboardColors.page,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

@@ -23,7 +23,7 @@ const {
   validatedPaymentMethod,
 } = require("./orders");
 const {assertTransition, statusUpdate} = require("./order_status");
-const {summarizeOrders, validatedRange} = require("./analytics");
+const {previousRange, summarizeOrders, validatedRange} = require("./analytics");
 
 const ORDER_STATUSES = new Set([
   "preparing",
@@ -468,11 +468,21 @@ function createHandlers({db, auth, stripe}) {
     const range = validatedRange(request.data);
     try {
       await assertAdmin(uid);
-      const snapshot = await db.collection("orders")
-        .where("createdAt", ">=", Timestamp.fromMillis(range.from))
-        .where("createdAt", "<", Timestamp.fromMillis(range.to))
-        .get();
-      return summarizeOrders(snapshot.docs.map((doc) => doc.data()), range);
+      const summaryFor = async (period) => {
+        const snapshot = await db.collection("orders")
+          .where("createdAt", ">=", Timestamp.fromMillis(period.from))
+          .where("createdAt", "<", Timestamp.fromMillis(period.to))
+          .get();
+        return summarizeOrders(snapshot.docs.map((doc) => doc.data()), period);
+      };
+      const [current, before] = await Promise.all([
+        summaryFor(range),
+        summaryFor(previousRange(range)),
+      ]);
+      return {
+        ...current,
+        previous: {revenueCents: before.revenueCents, orders: before.orders},
+      };
     } catch (error) {
       rethrowUnexpected(
         error,
