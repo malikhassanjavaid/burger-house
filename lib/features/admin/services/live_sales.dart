@@ -95,7 +95,8 @@ class LiveSales {
     var first = math.min(11, now.hour);
     if (firstSale >= 0) first = math.min(first, firstSale);
     final last = math.max(now.hour, 1);
-    if (first >= last) first = last - 1;
+    // Early in the day, show the last few hours rather than a stub.
+    first = math.max(0, math.min(first, last - 6));
 
     final oldest = orders.isEmpty ? null : orders.last.createdAt;
     final hasAllOfYesterday =

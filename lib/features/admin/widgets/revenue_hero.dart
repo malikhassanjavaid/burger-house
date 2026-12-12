@@ -220,7 +220,9 @@ class _SalesAreaChartState extends State<SalesAreaChart> {
   Widget build(BuildContext context) {
     final points = widget.points;
     if (points.length < 2) return SizedBox(height: widget.height);
-    final max = niceAxisMax(points.fold(0, (m, p) => math.max(m, p.value)));
+    final highest = points.fold<double>(0, (m, p) => math.max(m, p.value));
+    // A round scale instead of cents while nothing has sold yet.
+    final max = highest == 0 ? 100.0 : niceAxisMax(highest);
 
     return Semantics(
       label: widget.semanticsLabel,

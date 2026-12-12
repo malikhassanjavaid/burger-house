@@ -22,7 +22,16 @@
     ],
     "headers": [
       {
-        "source": "**/*.@(js|wasm|ttf|otf|webp|png)",
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(wasm|ttf|otf|webp|png)",
         "headers": [
           {
             "key": "Cache-Control",

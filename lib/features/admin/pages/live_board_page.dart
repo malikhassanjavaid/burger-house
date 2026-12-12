@@ -354,7 +354,11 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
     revenueCents: sales.revenueCents,
     previousCents: sales.yesterdayCents,
     comparison: 'this time yesterday',
-    note: 'Cancelled orders are not counted',
+    note: sales.orders == 0
+        ? 'No sales yet today'
+        : sales.yesterdayCents == null
+        ? 'Updates with every order'
+        : 'No sales by this time yesterday',
     stats: [
       ('${sales.orders}', sales.orders == 1 ? 'order' : 'orders'),
       (

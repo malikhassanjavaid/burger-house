@@ -80,6 +80,16 @@ void main() {
     expect(sales.yesterdayCents, isNull);
   });
 
+  test('shows the last few hours early in the day', () {
+    final sales = LiveSales.from(
+      const [],
+      now: DateTime(2026, 12, 12, 9, 50),
+      limit: 300,
+    );
+    expect(sales.firstHour, 3);
+    expect(sales.hourlyCents, hasLength(7));
+  });
+
   test('works just after midnight with no orders', () {
     final sales = LiveSales.from(
       const [],

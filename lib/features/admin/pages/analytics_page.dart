@@ -191,7 +191,7 @@ class _AnalyticsBody extends StatelessWidget {
     final last = math.max(DateTime.now().hour, 1);
     final sale = summary.ordersByHour.indexWhere((n) => n > 0);
     var first = sale >= 0 ? math.min(11, sale) : 11;
-    if (first >= last) first = last - 1;
+    first = math.max(0, math.min(first, last - 6));
     return [
       for (var hour = first; hour <= last; hour++)
         ChartPoint(
