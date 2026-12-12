@@ -62,6 +62,10 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
   /// Enough for today and yesterday, which the comparison needs.
   static const _limit = 300;
 
+  /// An unfinished order older than this was forgotten rather than waiting,
+  /// so it leaves this page. It stays in Order history.
+  static const _activeFor = Duration(days: 1);
+
   late final Stream<List<KitchenOrder>> _orders = widget.service.watchOrders(
     limit: _limit,
   );
@@ -152,14 +156,19 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
         }
         if (!snapshot.hasData) return const Center(child: AppLoader());
 
-        final orders = snapshot.data!;
-        _noticeNewOrders(orders);
         final now = DateTime.now();
+        final orders = snapshot.data!;
+        final current = [
+          for (final o in orders)
+            if (o.isFinished || now.difference(o.createdAt ?? now) < _activeFor)
+              o,
+        ];
+        _noticeNewOrders(current);
         final today = DateTime(now.year, now.month, now.day);
         final sales = LiveSales.from(orders, now: now, limit: _limit);
 
         List<KitchenOrder> inStage(OrderStage stage) {
-          final list = orders.where((o) => stage.contains(o.status));
+          final list = current.where((o) => stage.contains(o.status));
           if (stage == OrderStage.completed) {
             return list
                 .where((o) => !(o.createdAt ?? now).isBefore(today))

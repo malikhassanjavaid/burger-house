@@ -186,6 +186,49 @@ void main() {
     );
   });
 
+  testWidgets('unfinished orders older than a day leave the live page', (
+    tester,
+  ) async {
+    await _desktop(tester);
+    final orders = StreamController<List<KitchenOrder>>.broadcast();
+    addTearDown(orders.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AdminShell(
+          user: null,
+          kitchenService: _FakeKitchen(orders),
+          analyticsService: _FakeAnalytics(),
+        ),
+      ),
+    );
+    DateTime ago(int hours) => DateTime.now().subtract(Duration(hours: hours));
+    final list = [
+      _order('a', createdAt: ago(23)),
+      _order('b', createdAt: ago(25)),
+      _order('c', status: 'preparing', createdAt: ago(24 * 140)),
+    ];
+    orders.add(list);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('HS-A'), findsOneWidget);
+    expect(find.text('HS-B'), findsNothing);
+    expect(find.text('HS-C'), findsNothing);
+    expect(find.text('1 order'), findsOneWidget);
+    expect(_badge('1'), findsOneWidget);
+
+    // They are still in Order history.
+    await tester.tap(find.byKey(const ValueKey('admin-nav-history')));
+    await tester.pump();
+    orders.add(list);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('HS-B'), findsOneWidget);
+    expect(find.text('HS-C'), findsOneWidget);
+  });
+
   testWidgets('clicking an order opens its full details', (tester) async {
     await _desktop(tester);
     final orders = StreamController<List<KitchenOrder>>.broadcast();
