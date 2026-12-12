@@ -85,7 +85,7 @@ class _OrderDetailsPanelState extends State<OrderDetailsPanel> {
         return Material(
           color: Colors.white,
           child: SizedBox(
-            width: 460,
+            width: 480,
             height: double.infinity,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

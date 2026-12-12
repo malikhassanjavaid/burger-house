@@ -45,35 +45,35 @@ class RevenueHero extends StatelessWidget {
           title,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 15,
+            fontSize: 14.5,
             fontWeight: FontWeight.w500,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 3),
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
             usd(revenueCents / 100),
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 60,
+              fontSize: 52,
               height: 1.1,
               fontWeight: FontWeight.w700,
-              letterSpacing: -2.6,
+              letterSpacing: -2.3,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         _Comparison(
           current: revenueCents,
           previous: previousCents,
           comparison: comparison,
           note: note,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 14),
         Container(height: 1, color: const Color(0xFFE8606E)),
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 34,
           runSpacing: 14,
@@ -86,7 +86,7 @@ class RevenueHero extends StatelessWidget {
                     value,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 21,
+                      fontSize: 20,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -.5,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -105,10 +105,10 @@ class RevenueHero extends StatelessWidget {
     );
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(34, 30, 30, 26),
+      padding: const EdgeInsets.fromLTRB(30, 20, 24, 18),
       decoration: BoxDecoration(
         color: DashboardColors.red,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -124,7 +124,7 @@ class RevenueHero extends StatelessWidget {
           }
           return Row(
             children: [
-              SizedBox(width: constraints.maxWidth * .35, child: summary),
+              SizedBox(width: constraints.maxWidth * .32, child: summary),
               const SizedBox(width: 40),
               Expanded(child: chart),
             ],
@@ -191,7 +191,7 @@ class SalesAreaChart extends StatefulWidget {
     super.key,
     required this.points,
     required this.semanticsLabel,
-    this.height = 232,
+    this.height = 182,
   });
 
   final List<ChartPoint> points;

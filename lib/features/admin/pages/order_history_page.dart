@@ -124,7 +124,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
         final orders = snapshot.data ?? const <KitchenOrder>[];
         final visible = _visible(orders);
         return ListView(
-          padding: const EdgeInsets.fromLTRB(32, 30, 32, 34),
+          padding: dashboardPagePadding,
           children: [
             DashboardHeader(
               title: 'Order history',
@@ -135,7 +135,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                 onChanged: () => setState(() {}),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -154,7 +154,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: DashboardColors.ink,
                     backgroundColor: Colors.white,
-                    minimumSize: const Size(0, 46),
+                    minimumSize: const Size(0, 42),
                     side: const BorderSide(color: DashboardColors.line),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -165,7 +165,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             if (snapshot.hasError)
               const KitchenMessage(
                 icon: Icons.cloud_off_outlined,
@@ -230,8 +230,8 @@ class _OrdersTable extends StatelessWidget {
           onTap: () => onOpen(order),
           hoverColor: DashboardColors.page,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 61),
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: DashboardColors.line)),
             ),
@@ -304,7 +304,7 @@ class _OrdersTable extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.only(bottom: 8),
           child: _cells(const [
             Text('Order', style: head),
             Text('Items', style: head),

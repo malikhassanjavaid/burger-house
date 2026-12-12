@@ -8,6 +8,7 @@ import 'package:flutter_application_1/features/admin/admin_shell.dart';
 import 'package:flutter_application_1/features/admin/pages/order_history_page.dart';
 import 'package:flutter_application_1/features/admin/services/admin_analytics_service.dart';
 import 'package:flutter_application_1/features/admin/widgets/charts.dart';
+import 'package:flutter_application_1/features/admin/widgets/dashboard_scale.dart';
 import 'package:flutter_application_1/features/admin/widgets/dashboard_widgets.dart';
 import 'package:flutter_application_1/features/kitchen/services/kitchen_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,7 +178,12 @@ void main() {
     expect(kitchen.updates, [('a', 'preparing')]);
 
     await tester.pump(const Duration(seconds: 6));
-    expect(tester.takeException(), isNull);
+    final problem = tester.takeException();
+    expect(
+      problem,
+      isNull,
+      reason: problem is FlutterError ? problem.toStringDeep() : '',
+    );
   });
 
   testWidgets('clicking an order opens its full details', (tester) async {
@@ -229,8 +235,81 @@ void main() {
     expect(find.text('42 Mall Road'), findsNothing);
 
     await tester.pump(const Duration(seconds: 6));
-    expect(tester.takeException(), isNull);
+    final problem = tester.takeException();
+    expect(
+      problem,
+      isNull,
+      reason: problem is FlutterError ? problem.toStringDeep() : '',
+    );
   });
+
+  // A 1920 × 1080 laptop at 150% Windows scaling, in a browser window.
+  for (final size in [
+    const Size(1280, 552),
+    const Size(1366, 650),
+    const Size(788, 812),
+  ]) {
+    testWidgets('everything shows on one ${size.width.round()} × '
+        '${size.height.round()} laptop screen', (tester) async {
+      await _desktop(tester);
+      tester.view.physicalSize = size;
+      final orders = StreamController<List<KitchenOrder>>.broadcast();
+      addTearDown(orders.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: dashboardTheme(),
+          builder: (_, child) => DashboardScale(child: child!),
+          home: AdminShell(
+            user: null,
+            kitchenService: _FakeKitchen(orders),
+            analyticsService: _FakeAnalytics(),
+          ),
+        ),
+      );
+      orders.add([
+        for (var i = 1; i <= 12; i++)
+          _order(
+            'n$i',
+            createdAt: DateTime.now().subtract(Duration(minutes: i)),
+          ),
+      ]);
+      await tester.pump();
+      await tester.pump();
+
+      final screen = Offset.zero & size;
+      void visible(Finder finder) {
+        final rect = tester.getRect(finder);
+        expect(
+          screen.contains(rect.topLeft) && screen.contains(rect.bottomRight),
+          isTrue,
+          reason: '$finder at $rect',
+        );
+      }
+
+      visible(find.text('Revenue today'));
+      visible(find.byKey(const ValueKey('stage-completed')));
+      visible(find.text('Best sellers'));
+      // Longest waiting first: six orders with their buttons, no scrolling.
+      for (final id in ['n12', 'n11', 'n10', 'n9', 'n8', 'n7']) {
+        visible(find.byKey(ValueKey('live-advance-$id')));
+      }
+
+      await tester.tap(find.byKey(const ValueKey('admin-nav-analytics')));
+      await tester.pump();
+      await tester.pump();
+      visible(find.byType(ColumnChart));
+      if (size.width > 1000) {
+        visible(find.text('HUNGRY10'));
+        visible(find.text('Card · 88%'));
+      }
+      final problem = tester.takeException();
+      expect(
+        problem,
+        isNull,
+        reason: problem is FlutterError ? problem.toStringDeep() : '',
+      );
+    });
+  }
 
   for (final width in [760.0, 1024.0, 1920.0]) {
     testWidgets('every page fits a ${width.round()} px window', (tester) async {
@@ -298,7 +377,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(analytics.ranges, hasLength(2));
-    expect(tester.takeException(), isNull);
+    final problem = tester.takeException();
+    expect(
+      problem,
+      isNull,
+      reason: problem is FlutterError ? problem.toStringDeep() : '',
+    );
   });
 
   testWidgets('order history searches and copies CSV', (tester) async {

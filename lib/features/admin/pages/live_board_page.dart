@@ -61,7 +61,6 @@ class LiveBoardPage extends StatefulWidget {
 class _LiveBoardPageState extends State<LiveBoardPage> {
   /// Enough for today and yesterday, which the comparison needs.
   static const _limit = 300;
-  static const _shownAtFirst = 8;
 
   late final Stream<List<KitchenOrder>> _orders = widget.service.watchOrders(
     limit: _limit,
@@ -74,7 +73,6 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
   Set<String>? _knownIds;
   int _reportedNew = -1;
   OrderStage? _stage;
-  bool _showAll = false;
 
   /// Keeps the clock and the waiting times moving between orders.
   late final Timer _clock = Timer.periodic(
@@ -185,142 +183,205 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
             : searching
             ? [...active, ...stages[OrderStage.completed]!]
             : active;
-        final found = pool.where((o) => orderMatches(o, _search.text)).toList();
-        final rows = _showAll ? found : found.take(_shownAtFirst).toList();
+        final rows = pool.where((o) => orderMatches(o, _search.text)).toList();
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(32, 30, 32, 34),
-          children: [
-            DashboardHeader(
-              title: 'Live orders',
-              subtitle: longDateTime(now),
-              trailing: DashboardSearchField(
-                key: const ValueKey('live-search'),
-                controller: _search,
-                onChanged: () => setState(() {}),
-              ),
-            ),
-            const SizedBox(height: 22),
-            RevenueHero(
-              title: 'Revenue today',
-              revenueCents: sales.revenueCents,
-              previousCents: sales.yesterdayCents,
-              comparison: 'this time yesterday',
-              note: 'Cancelled orders are not counted',
-              stats: [
-                ('${sales.orders}', sales.orders == 1 ? 'order' : 'orders'),
-                (
-                  sales.orders == 0
-                      ? '–'
-                      : usd(sales.revenueCents / sales.orders / 100),
-                  'average',
-                ),
-                (
-                  sales.averagePrepMinutes == null
-                      ? '–'
-                      : '${sales.averagePrepMinutes} min',
-                  'prep time',
-                ),
-              ],
-              chartLabel:
-                  'Sales by hour today, total '
-                  '${usd(sales.revenueCents / 100)}',
-              points: [
-                for (var i = 0; i < sales.hourlyCents.length; i++)
-                  ChartPoint(
-                    label: hourLabel(sales.firstHour + i),
-                    value: sales.hourlyCents[i] / 100,
-                    tooltip:
-                        '${hourLabel(sales.firstHour + i)} to '
-                        '${hourLabel(sales.firstHour + i + 1)}\n'
-                        '${usd(sales.hourlyCents[i] / 100)} from '
-                        '${countOf(sales.hourlyOrders[i], 'order')}',
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            _StageTiles(
-              counts: {
-                for (final entry in stages.entries)
-                  entry.key: entry.value.length,
-              },
-              selected: selected,
-              onSelect: (stage) => setState(() {
-                _stage = stage == _stage ? null : stage;
-                _showAll = false;
-              }),
-            ),
-            const SizedBox(height: 20),
-            DashboardColumns(
-              rightWidth: 270,
-              left: DashboardPanel(
-                title: selected == null ? 'Active orders' : selected.label,
-                gap: 10,
-                trailing: selected != null
-                    ? _PanelLink(
-                        label: 'Show all active',
-                        onPressed: () => setState(() => _stage = null),
-                      )
-                    : found.length > _shownAtFirst
-                    ? _PanelLink(
-                        label: _showAll
-                            ? 'Show fewer'
-                            : 'See all ${found.length}',
-                        onPressed: () => setState(() => _showAll = !_showAll),
-                      )
-                    : null,
-                child: rows.isEmpty
-                    ? DashboardEmpty(
-                        searching
-                            ? 'No order matches that search. Older orders are '
-                                  'in Order history.'
-                            : selected == null
-                            ? 'No active orders right now. New ones appear '
-                                  'here the moment a customer orders.'
-                            : 'No orders at this stage right now.',
-                      )
-                    : _OrdersTable(
-                        orders: rows,
-                        now: now,
-                        fresh: _fresh,
-                        updating: _updating,
-                        onMove: _move,
-                        onOpen: (order) =>
-                            showOrderDetails(context, widget.service, order),
-                      ),
-              ),
-              right: DashboardPanel(
-                title: 'Best sellers',
-                trailing: const Text(
-                  'sold today',
-                  style: TextStyle(
+        final header = DashboardHeader(
+          title: 'Live orders',
+          subtitle: longDateTime(now),
+          trailing: DashboardSearchField(
+            key: const ValueKey('live-search'),
+            controller: _search,
+            onChanged: () => setState(() {}),
+          ),
+        );
+        final hero = _todayHero(sales);
+        final tiles = _StageTiles(
+          counts: {
+            for (final entry in stages.entries) entry.key: entry.value.length,
+          },
+          selected: selected,
+          onSelect: (stage) =>
+              setState(() => _stage = stage == _stage ? null : stage),
+        );
+
+        Widget ordersPanel({required bool fill}) => DashboardPanel(
+          title: selected == null ? 'Active orders' : selected.label,
+          gap: 8,
+          fill: fill,
+          trailing: selected != null
+              ? _PanelLink(
+                  label: 'Show all active',
+                  onPressed: () => setState(() => _stage = null),
+                )
+              : Text(
+                  countOf(rows.length, 'order'),
+                  style: const TextStyle(
                     color: DashboardColors.muted,
                     fontSize: 13.5,
                   ),
                 ),
-                child: sales.bestSellers.isEmpty
-                    ? const DashboardEmpty('Nothing sold yet today.')
-                    : BestSellers(
-                        items: [
-                          for (final item in sales.bestSellers)
-                            (
-                              id: item.menuItemId,
-                              name: item.name,
-                              value: item.quantity,
-                              label: '${item.quantity}',
-                              tooltip:
-                                  '${item.quantity} sold for '
-                                  '${usd(item.revenueCents / 100)}',
-                            ),
+          child: rows.isEmpty
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: DashboardEmpty(
+                    searching
+                        ? 'No order matches that search. Older orders are in '
+                              'Order history.'
+                        : selected == null
+                        ? 'No active orders right now. New ones appear here '
+                              'the moment a customer orders.'
+                        : 'No orders at this stage right now.',
+                  ),
+                )
+              : _OrdersTable(
+                  orders: rows,
+                  now: now,
+                  fresh: _fresh,
+                  updating: _updating,
+                  scrolls: fill,
+                  onMove: _move,
+                  onOpen: (order) =>
+                      showOrderDetails(context, widget.service, order),
+                ),
+        );
+        Widget sellersPanel({required bool fill}) {
+          final list = sales.bestSellers.isEmpty
+              ? const DashboardEmpty('Nothing sold yet today.')
+              : BestSellers(
+                  items: [
+                    for (final item in sales.bestSellers)
+                      (
+                        id: item.menuItemId,
+                        name: item.name,
+                        value: item.quantity,
+                        label: '${item.quantity}',
+                        tooltip:
+                            '${item.quantity} sold for '
+                            '${usd(item.revenueCents / 100)}',
+                      ),
+                  ],
+                );
+          return DashboardPanel(
+            title: 'Best sellers',
+            fill: fill,
+            trailing: const Text(
+              'sold today',
+              style: TextStyle(color: DashboardColors.muted, fontSize: 13.5),
+            ),
+            child: fill ? SingleChildScrollView(child: list) : list,
+          );
+        }
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (fitsOneScreen(constraints)) {
+              // Everything at once; only a long order list scrolls, inside
+              // its own panel.
+              return Padding(
+                padding: dashboardPagePadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    const SizedBox(height: 16),
+                    hero,
+                    const SizedBox(height: 14),
+                    tiles,
+                    const SizedBox(height: 14),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: ordersPanel(fill: true)),
+                          const SizedBox(width: 14),
+                          SizedBox(
+                            width: (constraints.maxWidth * .22).clamp(270, 400),
+                            child: sellersPanel(fill: true),
+                          ),
                         ],
                       ),
-              ),
-            ),
-          ],
+                    ),
+                  ],
+                ),
+              );
+            }
+            // A tall, narrow window: best sellers sit under the orders, which
+            // scroll inside their panel so a long list never hides them.
+            if (constraints.maxWidth >= 860 && constraints.maxHeight >= 1150) {
+              return Padding(
+                padding: dashboardPagePadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    const SizedBox(height: 16),
+                    hero,
+                    const SizedBox(height: 14),
+                    tiles,
+                    const SizedBox(height: 14),
+                    Expanded(child: ordersPanel(fill: true)),
+                    const SizedBox(height: 14),
+                    sellersPanel(fill: false),
+                  ],
+                ),
+              );
+            }
+            return ListView(
+              padding: dashboardPagePadding,
+              children: [
+                header,
+                const SizedBox(height: 16),
+                hero,
+                const SizedBox(height: 14),
+                tiles,
+                const SizedBox(height: 14),
+                DashboardColumns(
+                  rightWidth: 270,
+                  breakpoint: 1080,
+                  left: ordersPanel(fill: false),
+                  right: sellersPanel(fill: false),
+                ),
+              ],
+            );
+          },
         );
       },
     );
   }
+
+  Widget _todayHero(LiveSales sales) => RevenueHero(
+    title: 'Revenue today',
+    revenueCents: sales.revenueCents,
+    previousCents: sales.yesterdayCents,
+    comparison: 'this time yesterday',
+    note: 'Cancelled orders are not counted',
+    stats: [
+      ('${sales.orders}', sales.orders == 1 ? 'order' : 'orders'),
+      (
+        sales.orders == 0 ? '–' : usd(sales.revenueCents / sales.orders / 100),
+        'average',
+      ),
+      (
+        sales.averagePrepMinutes == null
+            ? '–'
+            : '${sales.averagePrepMinutes} min',
+        'prep time',
+      ),
+    ],
+    chartLabel: 'Sales by hour today, total ${usd(sales.revenueCents / 100)}',
+    points: [
+      for (var i = 0; i < sales.hourlyCents.length; i++)
+        ChartPoint(
+          label: hourLabel(sales.firstHour + i),
+          value: sales.hourlyCents[i] / 100,
+          tooltip:
+              '${hourLabel(sales.firstHour + i)} to '
+              '${hourLabel(sales.firstHour + i + 1)}\n'
+              '${usd(sales.hourlyCents[i] / 100)} from '
+              '${countOf(sales.hourlyOrders[i], 'order')}',
+        ),
+    ],
+  );
 }
 
 class _PanelLink extends StatelessWidget {
@@ -431,13 +492,13 @@ class _StageTile extends StatelessWidget {
           onTap: onTap,
           hoverColor: DashboardColors.blush,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             child: Row(
               children: [
                 Image.asset(
                   stage.image,
-                  width: 66,
-                  height: 66,
+                  width: 56,
+                  height: 56,
                   filterQuality: FilterQuality.medium,
                 ),
                 const SizedBox(width: 16),
@@ -449,14 +510,14 @@ class _StageTile extends StatelessWidget {
                         '$count',
                         style: const TextStyle(
                           color: DashboardColors.ink,
-                          fontSize: 32,
+                          fontSize: 28,
                           height: 1.05,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -1.2,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
@@ -464,12 +525,12 @@ class _StageTile extends StatelessWidget {
                           stage.label,
                           style: const TextStyle(
                             color: DashboardColors.ink,
-                            fontSize: 15,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Text(
                         stage.hint,
                         maxLines: 1,
@@ -497,10 +558,13 @@ class _OrdersTable extends StatelessWidget {
     required this.now,
     required this.fresh,
     required this.updating,
+    required this.scrolls,
     required this.onMove,
     required this.onOpen,
   });
 
+  /// The rows scroll under a fixed heading, inside the height given.
+  final bool scrolls;
   final List<KitchenOrder> orders;
   final DateTime now;
   final Set<String> fresh;
@@ -519,17 +583,26 @@ class _OrdersTable extends StatelessWidget {
       SizedBox(width: 78, child: cells[2]),
       SizedBox(width: 106, child: cells[3]),
       SizedBox(width: 82, child: cells[4]),
-      SizedBox(width: 132, child: cells[5]),
+      SizedBox(width: 124, child: cells[5]),
     ],
   );
 
   @override
   Widget build(BuildContext context) {
     const head = TextStyle(color: DashboardColors.muted, fontSize: 13.5);
+    Widget row(KitchenOrder order) => _OrderRow(
+      key: ValueKey('live-row-${order.id}'),
+      order: order,
+      now: now,
+      fresh: fresh.contains(order.id),
+      updating: updating.contains(order.id),
+      onMove: (status) => onMove(order, status),
+      onOpen: () => onOpen(order),
+    );
     final table = Column(
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.only(bottom: 8),
           child: _cells(const [
             Text('Order', style: head),
             Text('Items', style: head),
@@ -539,16 +612,15 @@ class _OrdersTable extends StatelessWidget {
             Text('Next step', style: head),
           ]),
         ),
-        for (final order in orders)
-          _OrderRow(
-            key: ValueKey('live-row-${order.id}'),
-            order: order,
-            now: now,
-            fresh: fresh.contains(order.id),
-            updating: updating.contains(order.id),
-            onMove: (status) => onMove(order, status),
-            onOpen: () => onOpen(order),
-          ),
+        if (scrolls)
+          Expanded(
+            child: ListView.builder(
+              itemCount: orders.length,
+              itemBuilder: (_, index) => row(orders[index]),
+            ),
+          )
+        else
+          ...orders.map(row),
       ],
     );
     return LayoutBuilder(
@@ -585,7 +657,7 @@ class _OrderRow extends StatelessWidget {
     const body = TextStyle(
       color: DashboardColors.ink,
       fontSize: 14,
-      height: 1.35,
+      height: 1.3,
     );
     final waited = now.difference(order.createdAt ?? now);
     final late = !order.isFinished && waited.inMinutes >= 30;
@@ -599,8 +671,8 @@ class _OrderRow extends StatelessWidget {
         onTap: onOpen,
         hoverColor: DashboardColors.page,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 61),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: DashboardColors.line)),
           ),

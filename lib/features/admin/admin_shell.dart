@@ -107,14 +107,14 @@ class _Sidebar extends StatelessWidget {
       (AdminSection.history, Icons.receipt_long_rounded, 'Order history'),
     ];
     return Container(
-      width: compact ? 84 : 232,
+      width: compact ? 84 : 220,
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(right: BorderSide(color: DashboardColors.line)),
       ),
       padding: EdgeInsets.fromLTRB(
         compact ? 12 : 18,
-        compact ? 24 : 32,
+        compact ? 22 : 24,
         compact ? 12 : 18,
         22,
       ),
@@ -125,10 +125,10 @@ class _Sidebar extends StatelessWidget {
             padding: EdgeInsets.only(left: compact ? 0 : 12),
             child: Align(
               alignment: compact ? Alignment.center : Alignment.centerLeft,
-              child: DashboardLogo(width: compact ? 58 : 124),
+              child: DashboardLogo(width: compact ? 58 : 118),
             ),
           ),
-          SizedBox(height: compact ? 30 : 40),
+          SizedBox(height: compact ? 26 : 30),
           for (final (value, icon, label) in items) ...[
             _NavItem(
               key: ValueKey('admin-nav-${value.name}'),
@@ -249,7 +249,7 @@ class _NavItem extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: compact ? 0 : 14,
-              vertical: 12,
+              vertical: 11,
             ),
             child: content,
           ),

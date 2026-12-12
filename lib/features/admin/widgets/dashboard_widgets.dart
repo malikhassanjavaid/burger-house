@@ -22,6 +22,28 @@ abstract final class DashboardColors {
   static const green = Color(0xFF17703D);
 }
 
+/// The app theme without the extra letter spacing meant for phone text.
+ThemeData dashboardTheme() {
+  final base = AppTheme.light;
+  TextStyle? plain(TextStyle? style) => style?.copyWith(letterSpacing: 0);
+  final text = base.textTheme;
+  return base.copyWith(
+    textTheme: text.copyWith(
+      bodyLarge: plain(text.bodyLarge),
+      bodyMedium: plain(text.bodyMedium),
+      bodySmall: plain(text.bodySmall),
+      labelLarge: plain(text.labelLarge),
+    ),
+  );
+}
+
+/// Page margins, shared by every dashboard page.
+const dashboardPagePadding = EdgeInsets.fromLTRB(28, 22, 28, 20);
+
+/// Whether a page can show everything at once instead of scrolling.
+bool fitsOneScreen(BoxConstraints page) =>
+    page.maxWidth >= 1100 && page.maxHeight >= 800;
+
 const _weekdays = [
   'Monday',
   'Tuesday',
@@ -185,7 +207,7 @@ class DashboardHeader extends StatelessWidget {
                 title,
                 style: const TextStyle(
                   color: DashboardColors.ink,
-                  fontSize: 27,
+                  fontSize: 25,
                   height: 1.2,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -.8,
@@ -226,8 +248,8 @@ class DashboardSearchField extends StatelessWidget {
           borderSide: BorderSide(color: color, width: width),
         );
     return SizedBox(
-      width: 290,
-      height: 46,
+      width: 280,
+      height: 42,
       child: TextField(
         controller: controller,
         onChanged: (_) => onChanged(),
@@ -280,7 +302,7 @@ class DashboardSegments<T extends Object> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 46,
+      height: 42,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -333,8 +355,9 @@ class DashboardPanel extends StatelessWidget {
     this.title,
     this.subtitle,
     this.trailing,
-    this.padding = const EdgeInsets.fromLTRB(24, 22, 24, 22),
-    this.gap = 18,
+    this.padding = const EdgeInsets.fromLTRB(22, 18, 22, 16),
+    this.gap = 16,
+    this.fill = false,
   });
 
   final String? title;
@@ -343,6 +366,9 @@ class DashboardPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsets padding;
   final double gap;
+
+  /// Stretches [child] over the height the panel is given.
+  final bool fill;
 
   @override
   Widget build(BuildContext context) {
@@ -390,7 +416,7 @@ class DashboardPanel extends StatelessWidget {
             ),
             SizedBox(height: gap),
           ],
-          child,
+          if (fill) Expanded(child: child) else child,
         ],
       ),
     );
@@ -449,7 +475,7 @@ final _photoByName = {
 
 /// The menu photo of an ordered item, found by id or name.
 class FoodPhoto extends StatelessWidget {
-  const FoodPhoto({super.key, this.menuItemId, this.name, this.size = 40});
+  const FoodPhoto({super.key, this.menuItemId, this.name, this.size = 36});
 
   final String? menuItemId;
   final String? name;
@@ -511,7 +537,7 @@ class StagePill extends StatelessWidget {
       _ => (DashboardColors.soft, DashboardColors.muted),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(8),
@@ -563,8 +589,8 @@ class NextStepButton extends StatelessWidget {
     final background = urgent ? DashboardColors.red : DashboardColors.soft;
     final foreground = urgent ? Colors.white : DashboardColors.ink;
     return SizedBox(
-      height: large ? 52 : 38,
-      width: large ? double.infinity : 132,
+      height: large ? 48 : 34,
+      width: large ? double.infinity : 124,
       child: FilledButton(
         onPressed: updating ? null : () => onMove(next),
         style: FilledButton.styleFrom(
@@ -578,7 +604,7 @@ class NextStepButton extends StatelessWidget {
           ),
           textStyle: TextStyle(
             fontFamily: AppTypography.fontFamily,
-            fontSize: large ? 15 : 13.5,
+            fontSize: large ? 15 : 13,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -618,7 +644,7 @@ class BestSellers extends StatelessWidget {
           Tooltip(
             message: items[i].tooltip,
             child: Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 4 : 24),
+              padding: EdgeInsets.only(top: i == 0 ? 2 : 20),
               child: Row(
                 children: [
                   FoodPhoto(

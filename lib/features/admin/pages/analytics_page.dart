@@ -81,63 +81,90 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(32, 30, 32, 34),
-      children: [
-        DashboardHeader(
-          title: 'Sales analytics',
-          subtitle: 'Cancelled orders are not counted',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DashboardSegments<SalesRange>(
-                key: const ValueKey('analytics-range'),
-                values: SalesRange.values,
-                selected: _range,
-                label: (range) => range.label,
-                onSelect: _select,
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Refresh',
-                onPressed: () => _select(_range),
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
+    final header = DashboardHeader(
+      title: 'Sales analytics',
+      subtitle: 'Cancelled orders are not counted',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DashboardSegments<SalesRange>(
+            key: const ValueKey('analytics-range'),
+            values: SalesRange.values,
+            selected: _range,
+            label: (range) => range.label,
+            onSelect: _select,
           ),
-        ),
-        const SizedBox(height: 22),
-        FutureBuilder<SalesSummary>(
-          future: _summary,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              final error = snapshot.error;
-              return _Problem(
-                message: error is CloudFunctionException
-                    ? error.message
-                    : 'Sales figures could not be loaded.',
-                onRetry: () => _select(_range),
-              );
-            }
-            if (!snapshot.hasData) {
-              return const Padding(
-                padding: EdgeInsets.only(top: 80),
-                child: Center(child: AppLoader()),
-              );
-            }
-            return _AnalyticsBody(summary: snapshot.data!, range: _range);
-          },
-        ),
-      ],
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: () => _select(_range),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+    );
+    Widget content({required bool fill}) => FutureBuilder<SalesSummary>(
+      future: _summary,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          final error = snapshot.error;
+          return _Problem(
+            message: error is CloudFunctionException
+                ? error.message
+                : 'Sales figures could not be loaded.',
+            onRetry: () => _select(_range),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Padding(
+            padding: EdgeInsets.only(top: 80),
+            child: Center(child: AppLoader()),
+          );
+        }
+        return _AnalyticsBody(
+          summary: snapshot.data!,
+          range: _range,
+          fill: fill,
+        );
+      },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => fitsOneScreen(constraints)
+          ? Padding(
+              padding: dashboardPagePadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  const SizedBox(height: 16),
+                  Expanded(child: content(fill: true)),
+                ],
+              ),
+            )
+          : ListView(
+              padding: dashboardPagePadding,
+              children: [
+                header,
+                const SizedBox(height: 16),
+                content(fill: false),
+              ],
+            ),
     );
   }
 }
 
 class _AnalyticsBody extends StatelessWidget {
-  const _AnalyticsBody({required this.summary, required this.range});
+  const _AnalyticsBody({
+    required this.summary,
+    required this.range,
+    required this.fill,
+  });
 
   final SalesSummary summary;
   final SalesRange range;
+
+  /// Fills the height given instead of growing with its content.
+  final bool fill;
 
   static String _split(SalesSplit split) =>
       '${countOf(split.orders, 'order')}, '
@@ -183,50 +210,59 @@ class _AnalyticsBody extends StatelessWidget {
     final busiest = summary.ordersByHour.indexOf(
       summary.ordersByHour.reduce(math.max),
     );
-    const gap = SizedBox(height: 18);
+    const gap = SizedBox(height: 14);
+    Widget scrollable(Widget child) =>
+        fill ? SingleChildScrollView(child: child) : child;
 
     final hours = DashboardPanel(
       title: 'Orders by hour',
+      fill: fill,
       subtitle: summary.orders == 0
           ? 'No orders in this period yet'
           : 'Busiest from ${hourLabel(busiest)} to ${hourLabel(busiest + 1)}',
-      child: ColumnChart(
-        key: const ValueKey('analytics-hours-chart'),
-        points: [
-          for (var hour = 0; hour < 24; hour++)
-            ChartPoint(
-              label: hourLabel(hour),
-              value: summary.ordersByHour[hour].toDouble(),
-              tooltip:
-                  '${hourLabel(hour)} to ${hourLabel(hour + 1)}: '
-                  '${countOf(summary.ordersByHour[hour], 'order')}',
-            ),
-        ],
-        axisFormat: (value) => value.toStringAsFixed(0),
-        integerTicks: true,
-        labelEvery: 3,
-        semanticsLabel: 'Orders by hour of day',
+      child: LayoutBuilder(
+        builder: (context, constraints) => ColumnChart(
+          height: fill ? constraints.maxHeight : 220,
+          key: const ValueKey('analytics-hours-chart'),
+          points: [
+            for (var hour = 0; hour < 24; hour++)
+              ChartPoint(
+                label: hourLabel(hour),
+                value: summary.ordersByHour[hour].toDouble(),
+                tooltip:
+                    '${hourLabel(hour)} to ${hourLabel(hour + 1)}: '
+                    '${countOf(summary.ordersByHour[hour], 'order')}',
+              ),
+          ],
+          axisFormat: (value) => value.toStringAsFixed(0),
+          integerTicks: true,
+          labelEvery: 3,
+          semanticsLabel: 'Orders by hour of day',
+        ),
       ),
     );
     final sellers = DashboardPanel(
       title: 'Best sellers',
+      fill: fill,
       trailing: const Text(
         'by revenue',
         style: TextStyle(color: DashboardColors.muted, fontSize: 13.5),
       ),
       child: summary.topItems.isEmpty
           ? const DashboardEmpty('No items sold in this period yet.')
-          : BestSellers(
-              items: [
-                for (final item in summary.topItems)
-                  (
-                    id: null,
-                    name: item.name,
-                    value: item.revenueCents,
-                    label: usd(item.revenueCents / 100),
-                    tooltip: '${item.quantity} sold',
-                  ),
-              ],
+          : scrollable(
+              BestSellers(
+                items: [
+                  for (final item in summary.topItems)
+                    (
+                      id: null,
+                      name: item.name,
+                      value: item.revenueCents,
+                      label: usd(item.revenueCents / 100),
+                      tooltip: '${item.quantity} sold',
+                    ),
+                ],
+              ),
             ),
     );
     final types = DashboardPanel(
@@ -253,64 +289,98 @@ class _AnalyticsBody extends StatelessWidget {
     );
     final coupons = DashboardPanel(
       title: 'Coupons',
+      fill: fill,
       gap: 10,
       child: summary.coupons.isEmpty
           ? const DashboardEmpty('No coupons used in this period.')
-          : Column(
-              children: [
-                for (final coupon in summary.coupons)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            coupon.code,
-                            style: const TextStyle(
-                              color: DashboardColors.ink,
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
+          : scrollable(
+              Column(
+                children: [
+                  for (final coupon in summary.coupons)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              coupon.code,
+                              style: const TextStyle(
+                                color: DashboardColors.ink,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                        Text(
-                          '${countOf(coupon.orders, 'order')}, '
-                          '${usd(coupon.discountCents / 100)} off',
-                          style: const TextStyle(
-                            color: DashboardColors.muted,
-                            fontSize: 14,
+                          Text(
+                            '${countOf(coupon.orders, 'order')}, '
+                            '${usd(coupon.discountCents / 100)} off',
+                            style: const TextStyle(
+                              color: DashboardColors.muted,
+                              fontSize: 14,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
     );
 
+    final hero = RevenueHero(
+      title: 'Revenue, ${range.label.toLowerCase()}',
+      revenueCents: summary.revenueCents,
+      previousCents: summary.previousCents,
+      comparison: range.comparison,
+      note: 'No earlier sales to compare with',
+      stats: [
+        ('${summary.orders}', summary.orders == 1 ? 'order' : 'orders'),
+        (
+          summary.orders == 0 ? '–' : usd(summary.averageOrderCents / 100),
+          'average',
+        ),
+        ('${summary.cancelledOrders}', 'cancelled'),
+      ],
+      points: _heroPoints,
+      chartLabel:
+          'Revenue, ${range.label.toLowerCase()}, total '
+          '${usd(summary.revenueCents / 100)}',
+    );
+
+    if (fill) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          hero,
+          gap,
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 6, child: hours),
+                const SizedBox(width: 14),
+                Expanded(flex: 5, child: sellers),
+                const SizedBox(width: 14),
+                Expanded(
+                  flex: 5,
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverList.list(children: [types, gap, payments, gap]),
+                      SliverFillRemaining(hasScrollBody: false, child: coupons),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RevenueHero(
-          title: 'Revenue, ${range.label.toLowerCase()}',
-          revenueCents: summary.revenueCents,
-          previousCents: summary.previousCents,
-          comparison: range.comparison,
-          note: 'No earlier sales to compare with',
-          stats: [
-            ('${summary.orders}', summary.orders == 1 ? 'order' : 'orders'),
-            (
-              summary.orders == 0 ? '–' : usd(summary.averageOrderCents / 100),
-              'average',
-            ),
-            ('${summary.cancelledOrders}', 'cancelled'),
-          ],
-          points: _heroPoints,
-          chartLabel:
-              'Revenue, ${range.label.toLowerCase()}, total '
-              '${usd(summary.revenueCents / 100)}',
-        ),
-        const SizedBox(height: 20),
+        hero,
+        gap,
         DashboardColumns(
           left: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

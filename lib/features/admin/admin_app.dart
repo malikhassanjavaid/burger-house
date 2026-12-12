@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_loader.dart';
 import '../kitchen/services/kitchen_service.dart';
 import 'admin_shell.dart';
+import 'widgets/dashboard_scale.dart';
 import 'widgets/dashboard_widgets.dart';
 
 /// The manager dashboard app: sign in, check staff access, then the shell.
@@ -18,7 +19,8 @@ class AdminApp extends StatelessWidget {
     return MaterialApp(
       title: 'Hungry Spot Manager',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
+      theme: dashboardTheme(),
+      builder: (_, child) => DashboardScale(child: child!),
       home: const AdminGate(),
     );
   }
@@ -37,7 +39,9 @@ class AdminGate extends StatelessWidget {
           return const Scaffold(body: Center(child: AppLoader()));
         }
         final user = snapshot.data;
-        if (user == null) return const AdminLoginPage();
+        if (user == null) {
+          return const DashboardUnscaled(child: AdminLoginPage());
+        }
         return _StaffCheck(user: user);
       },
     );
@@ -67,7 +71,9 @@ class _StaffCheckState extends State<_StaffCheck> {
           return const Scaffold(body: Center(child: AppLoader()));
         }
         if (snapshot.data == true) return AdminShell(user: widget.user);
-        return _NoAccessPage(email: widget.user.email ?? '');
+        return DashboardUnscaled(
+          child: _NoAccessPage(email: widget.user.email ?? ''),
+        );
       },
     );
   }
