@@ -11,6 +11,17 @@
         "--dart-define=USE_FIREBASE_EMULATORS=true",
         "--dart-define=FUNCTIONS_EMULATOR_HOST=127.0.0.1"
       ]
+    },
+    {
+      "name": "Hungry Spot - Dashboard (Chrome)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_admin.dart",
+      "deviceId": "chrome",
+      "toolArgs": [
+        "--web-port=5050",
+        "--dart-define-from-file=stripe.config.json"
+      ]
     }
   ]
 }
