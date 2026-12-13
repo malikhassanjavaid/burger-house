@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_application_1/core/theme/app_theme.dart';
 import 'package:flutter_application_1/features/admin/admin_shell.dart';
 import 'package:flutter_application_1/features/admin/pages/order_history_page.dart';
 import 'package:flutter_application_1/features/admin/services/admin_analytics_service.dart';
+import 'package:flutter_application_1/features/admin/services/photo_picker.dart';
+import 'package:flutter_application_1/features/admin/services/staff_profile_service.dart';
 import 'package:flutter_application_1/features/admin/widgets/charts.dart';
 import 'package:flutter_application_1/features/admin/widgets/dashboard_scale.dart';
 import 'package:flutter_application_1/features/admin/widgets/dashboard_widgets.dart';
@@ -65,6 +68,30 @@ class _FakeAnalytics extends AdminAnalyticsService {
     });
   }
 }
+
+class _FakeProfiles implements StaffProfileService {
+  Uint8List? photo;
+  String? name;
+  bool offline = false;
+
+  @override
+  Future<Uint8List?> loadPhoto() async => photo;
+
+  @override
+  Future<void> saveName(String value) async => name = value;
+
+  @override
+  Future<void> savePhoto(Uint8List? value) async {
+    if (offline) throw Exception('offline');
+    photo = value;
+  }
+}
+
+/// A one-pixel picture.
+final _picture = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGA'
+  'WjR9awAAAABJRU5ErkJggg==',
+);
 
 KitchenOrder _order(
   String id, {
@@ -227,6 +254,90 @@ void main() {
     await tester.pump();
     expect(find.text('HS-B'), findsOneWidget);
     expect(find.text('HS-C'), findsOneWidget);
+  });
+
+  testWidgets('the account menu edits the profile and photo', (tester) async {
+    await _desktop(tester);
+    final orders = StreamController<List<KitchenOrder>>.broadcast();
+    addTearDown(orders.close);
+    final profiles = _FakeProfiles();
+    Uint8List? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: dashboardTheme(),
+        home: AdminShell(
+          user: null,
+          kitchenService: _FakeKitchen(orders),
+          analyticsService: _FakeAnalytics(),
+          profileService: profiles,
+          pickPhoto: () async => chosen ?? (throw const PhotoUnreadable()),
+        ),
+      ),
+    );
+    orders.add([]);
+    await tester.pump();
+    Finder key(String name) => find.byKey(ValueKey(name));
+    Future<void> open(String item) async {
+      await tester.tap(key('account-menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(key(item));
+      await tester.pumpAndSettle();
+    }
+
+    // The menu sits above the button and closes when clicking elsewhere.
+    await tester.tap(key('account-menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out'), findsOneWidget);
+    expect(
+      tester.getRect(key('account-sign-out')).bottom,
+      lessThan(tester.getRect(key('account-menu')).top),
+    );
+    await tester.tapAt(const Offset(900, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out'), findsNothing);
+
+    // A file that isn't a picture is explained, and nothing is saved.
+    await open('account-photo');
+    expect(find.textContaining('Try a JPG or PNG'), findsOneWidget);
+    expect(profiles.photo, isNull);
+
+    chosen = _picture;
+    await open('account-photo');
+    expect(profiles.photo, _picture);
+    expect(find.text('Your new photo is saved.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+
+    await open('account-edit');
+    await tester.enterText(key('profile-name'), '  ');
+    await tester.tap(key('profile-save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your name'), findsOneWidget);
+
+    // A failed save keeps the window open with what was typed.
+    profiles.offline = true;
+    await tester.enterText(key('profile-name'), 'Malik Hassan');
+    await tester.tap(key('profile-remove-photo'));
+    await tester.tap(key('profile-save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('could not be saved'), findsOneWidget);
+    expect(profiles.photo, _picture);
+
+    profiles.offline = false;
+    await tester.tap(key('profile-save'));
+    await tester.pumpAndSettle();
+    expect(profiles.photo, isNull);
+    expect(profiles.name, 'Malik Hassan');
+    expect(find.text('Edit profile'), findsNothing);
+    expect(find.text('Malik Hassan'), findsOneWidget);
+    expect(find.text('MH'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('profile names fall back to the email', () {
+    expect(StaffProfile.from(name: 'Malik Hassan').initials, 'MH');
+    expect(StaffProfile.from(name: ' Malik ').initials, 'M');
+    expect(StaffProfile.from(email: 'sara@example.com').name, 'sara');
+    expect(StaffProfile.from().name, 'Manager');
   });
 
   testWidgets('clicking an order opens its full details', (tester) async {

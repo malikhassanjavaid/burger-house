@@ -10,8 +10,10 @@ const {
   initializeTestEnvironment,
 } = require("@firebase/rules-unit-testing");
 const {
+  Bytes,
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   setDoc,
@@ -174,4 +176,30 @@ test("staff can read every order but cannot change one or promote themselves", a
   await assertSucceeds(getDoc(doc(customer, "admins/customer-1")));
   await assertFails(getDoc(doc(customer, "admins/staff-1")));
   await assertFails(setDoc(doc(customer, "admins/customer-1"), {name: "Me"}));
+});
+
+test("staff can save only their own small dashboard photo", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "admins/staff-1"), {name: "Kitchen"});
+    await setDoc(doc(context.firestore(), "admins/staff-2"), {name: "Owner"});
+  });
+  const staff = testEnv.authenticatedContext("staff-1").firestore();
+  const other = testEnv.authenticatedContext("staff-2").firestore();
+  const customer = testEnv.authenticatedContext("customer-1", {
+    phone_number: "+923001234567",
+  }).firestore();
+  const photo = (size) => ({photo: Bytes.fromUint8Array(new Uint8Array(size))});
+
+  await assertSucceeds(getDoc(doc(staff, "staffProfiles/staff-1")));
+  await assertSucceeds(setDoc(doc(staff, "staffProfiles/staff-1"), photo(30000)));
+  await assertFails(setDoc(doc(staff, "staffProfiles/staff-1"), photo(300000)));
+  await assertFails(setDoc(doc(staff, "staffProfiles/staff-1"), {photo: "x"}));
+  await assertFails(setDoc(doc(staff, "staffProfiles/staff-1"), {
+    ...photo(10),
+    role: "owner",
+  }));
+  await assertFails(getDoc(doc(other, "staffProfiles/staff-1")));
+  await assertFails(setDoc(doc(other, "staffProfiles/staff-1"), photo(10)));
+  await assertFails(setDoc(doc(customer, "staffProfiles/customer-1"), photo(10)));
+  await assertSucceeds(deleteDoc(doc(staff, "staffProfiles/staff-1")));
 });

@@ -552,6 +552,7 @@ function createHandlers({db, auth, stripe}) {
         db.collection("checkouts").where("customerId", "==", uid),
       );
       await db.collection("users").doc(uid).delete();
+      await db.collection("staffProfiles").doc(uid).delete();
 
       try {
         await auth.deleteUser(uid);

@@ -48,6 +48,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /staffProfiles/{userId} {
+      // A manager's own dashboard picture, kept small.
+      function ownsStaffProfile() {
+        return isAdmin() && request.auth.uid == userId;
+      }
+
+      allow read, delete: if ownsStaffProfile();
+      allow create, update: if ownsStaffProfile()
+        && request.resource.data.keys().hasOnly(["photo", "updatedAt"])
+        && request.resource.data.photo is bytes
+        && request.resource.data.photo.size() <= 200000;
+    }
+
     match /orders/{orderId} {
       // Orders are created only by the placeOrder Cloud Function, which prices
       // every item on the server. Clients can never set prices or totals.

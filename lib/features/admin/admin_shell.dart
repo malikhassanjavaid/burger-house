@@ -1,14 +1,21 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/app_notification.dart';
 import '../kitchen/services/kitchen_service.dart';
 import 'pages/analytics_page.dart';
 import 'pages/live_board_page.dart';
 import 'pages/order_history_page.dart';
 import 'services/admin_analytics_service.dart';
+import 'services/photo_picker.dart';
+import 'services/staff_profile_service.dart';
+import 'widgets/account_menu.dart';
+import 'widgets/dashboard_icons.dart';
 import 'widgets/dashboard_widgets.dart';
+import 'widgets/edit_profile_dialog.dart';
 
 enum AdminSection { live, analytics, history }
 
@@ -19,6 +26,8 @@ class AdminShell extends StatefulWidget {
     required this.user,
     this.kitchenService,
     this.analyticsService,
+    this.profileService,
+    this.pickPhoto = pickProfilePhoto,
   });
 
   final User? user;
@@ -26,6 +35,8 @@ class AdminShell extends StatefulWidget {
   /// Injected in tests.
   final KitchenService? kitchenService;
   final AdminAnalyticsService? analyticsService;
+  final StaffProfileService? profileService;
+  final PickPhoto pickPhoto;
 
   @override
   State<AdminShell> createState() => _AdminShellState();
@@ -38,6 +49,73 @@ class _AdminShellState extends State<AdminShell> {
       widget.analyticsService ?? AdminAnalyticsService();
   AdminSection _section = AdminSection.live;
   int _newOrders = 0;
+
+  late final StaffProfileService? _profiles =
+      widget.profileService ??
+      (widget.user == null ? null : StaffProfileService(widget.user!));
+  late StaffProfile _profile = StaffProfile.from(
+    name: widget.user?.displayName,
+    email: widget.user?.email,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadPhoto());
+  }
+
+  Future<void> _loadPhoto() async {
+    try {
+      final photo = await _profiles?.loadPhoto();
+      if (photo != null) _showProfile(photo: photo);
+    } catch (_) {
+      // The initials stay; a missing picture must not get in the way.
+    }
+  }
+
+  void _showProfile({String? name, required Uint8List? photo}) {
+    if (!mounted) return;
+    setState(
+      () => _profile = StaffProfile.from(
+        name: name ?? _profile.name,
+        email: _profile.email,
+        photo: photo,
+      ),
+    );
+  }
+
+  Future<void> _changePhoto() async {
+    try {
+      final photo = await widget.pickPhoto();
+      if (photo == null) return;
+      await _profiles?.savePhoto(photo);
+      if (!mounted) return;
+      _showProfile(photo: photo);
+      AppNotification.show(
+        context,
+        message: 'Your new photo is saved.',
+        tone: AppNotificationTone.success,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      AppNotification.show(
+        context,
+        message: photoProblem(error),
+        tone: AppNotificationTone.error,
+      );
+    }
+  }
+
+  Future<void> _saveProfile(String name, Uint8List? photo) async {
+    if (photo != _profile.photo) {
+      await _profiles?.savePhoto(photo);
+      _showProfile(photo: photo);
+    }
+    if (name != _profile.name) {
+      await _profiles?.saveName(name);
+      _showProfile(name: name, photo: photo);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +149,18 @@ class _AdminShellState extends State<AdminShell> {
                   compact: compact,
                   section: _section,
                   newOrders: _newOrders,
-                  email: widget.user?.email ?? '',
+                  account: AccountMenu(
+                    profile: _profile,
+                    compact: compact,
+                    onEditProfile: () => showEditProfile(
+                      context,
+                      profile: _profile,
+                      pickPhoto: widget.pickPhoto,
+                      onSave: _saveProfile,
+                    ),
+                    onChangePhoto: _changePhoto,
+                    onSignOut: () => unawaited(FirebaseAuth.instance.signOut()),
+                  ),
                   onSelect: (section) => setState(() => _section = section),
                 ),
                 Expanded(child: page),
@@ -89,34 +178,34 @@ class _Sidebar extends StatelessWidget {
     required this.compact,
     required this.section,
     required this.newOrders,
-    required this.email,
+    required this.account,
     required this.onSelect,
   });
 
   final bool compact;
   final AdminSection section;
   final int newOrders;
-  final String email;
+  final Widget account;
   final ValueChanged<AdminSection> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final items = [
-      (AdminSection.live, Icons.dashboard_rounded, 'Live orders'),
-      (AdminSection.analytics, Icons.bar_chart_rounded, 'Sales analytics'),
-      (AdminSection.history, Icons.receipt_long_rounded, 'Order history'),
+      (AdminSection.live, DashboardIcons.liveOrders, 'Live orders'),
+      (AdminSection.analytics, DashboardIcons.analytics, 'Sales analytics'),
+      (AdminSection.history, DashboardIcons.history, 'Order history'),
     ];
     return Container(
-      width: compact ? 84 : 220,
+      width: compact ? 84 : 248,
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(right: BorderSide(color: DashboardColors.line)),
       ),
       padding: EdgeInsets.fromLTRB(
-        compact ? 12 : 18,
+        compact ? 12 : 16,
         compact ? 22 : 24,
-        compact ? 12 : 18,
-        22,
+        compact ? 12 : 16,
+        16,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -144,26 +233,7 @@ class _Sidebar extends StatelessWidget {
             const SizedBox(height: 4),
           ],
           const Spacer(),
-          if (!compact && email.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 14, bottom: 8),
-              child: Text(
-                email,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: DashboardColors.muted,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          _NavItem(
-            compact: compact,
-            icon: Icons.logout_rounded,
-            label: 'Sign out',
-            selected: false,
-            onTap: () => unawaited(FirebaseAuth.instance.signOut()),
-          ),
+          account,
         ],
       ),
     );
