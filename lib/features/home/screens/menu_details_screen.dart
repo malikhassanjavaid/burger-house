@@ -7,6 +7,7 @@ import '../../../core/widgets/app_back_button.dart';
 import '../data/menu_pricing.dart';
 import '../models/cart_item.dart';
 import '../models/menu_item.dart';
+import '../widgets/sold_out.dart';
 
 const _pageBlue = Colors.white;
 const _accentRed = Color(0xFFF23845);
@@ -179,14 +180,19 @@ class _MenuDetailsScreenState extends State<MenuDetailsScreen> {
               ],
             ),
           ),
-          _ProductBottomBar(
-            item: widget.item,
-            quantity: _quantity,
-            total: _unitPrice * _quantity,
-            buttonLabel: widget.initialCartItem == null
-                ? 'ADD TO CART'
-                : 'UPDATE ITEM',
-            onAdd: _addToCart,
+          SoldOutBuilder(
+            menuItemId: widget.item.id,
+            builder: (context, soldOut) => _ProductBottomBar(
+              item: widget.item,
+              quantity: _quantity,
+              total: _unitPrice * _quantity,
+              buttonLabel: soldOut
+                  ? 'SOLD OUT'
+                  : widget.initialCartItem == null
+                  ? 'ADD TO CART'
+                  : 'UPDATE ITEM',
+              onAdd: soldOut ? null : _addToCart,
+            ),
           ),
         ],
       ),
@@ -1612,7 +1618,7 @@ class _ProductBottomBar extends StatelessWidget {
   final MenuItem item;
   final int quantity;
   final double total;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
   final String buttonLabel;
 
   @override
@@ -1674,6 +1680,8 @@ class _ProductBottomBar extends StatelessWidget {
               style: FilledButton.styleFrom(
                 backgroundColor: Colors.white,
                 foregroundColor: _accentRed,
+                disabledBackgroundColor: Colors.white,
+                disabledForegroundColor: _ink,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 12,
@@ -1682,7 +1690,12 @@ class _ProductBottomBar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              icon: const Icon(Icons.shopping_bag_outlined, size: 17),
+              icon: Icon(
+                onAdd == null
+                    ? Icons.block_rounded
+                    : Icons.shopping_bag_outlined,
+                size: 17,
+              ),
               label: Text(
                 buttonLabel,
                 style: const TextStyle(

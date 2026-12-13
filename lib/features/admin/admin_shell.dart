@@ -1,15 +1,18 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/widgets/app_notification.dart';
+import '../home/services/menu_availability.dart';
 import '../kitchen/services/kitchen_service.dart';
 import 'pages/analytics_page.dart';
 import 'pages/live_board_page.dart';
+import 'pages/menu_page.dart';
 import 'pages/order_history_page.dart';
 import 'services/admin_analytics_service.dart';
+import 'services/order_alert.dart';
 import 'services/photo_picker.dart';
 import 'services/staff_profile_service.dart';
 import 'widgets/account_menu.dart';
@@ -17,9 +20,9 @@ import 'widgets/dashboard_icons.dart';
 import 'widgets/dashboard_widgets.dart';
 import 'widgets/edit_profile_dialog.dart';
 
-enum AdminSection { live, analytics, history }
+enum AdminSection { live, menu, analytics, history }
 
-/// Sidebar navigation around the three dashboard pages.
+/// Sidebar navigation around the dashboard pages.
 class AdminShell extends StatefulWidget {
   const AdminShell({
     super.key,
@@ -27,6 +30,8 @@ class AdminShell extends StatefulWidget {
     this.kitchenService,
     this.analyticsService,
     this.profileService,
+    this.menuAvailability,
+    this.orderAlert,
     this.pickPhoto = pickProfilePhoto,
   });
 
@@ -36,6 +41,8 @@ class AdminShell extends StatefulWidget {
   final KitchenService? kitchenService;
   final AdminAnalyticsService? analyticsService;
   final StaffProfileService? profileService;
+  final MenuAvailability? menuAvailability;
+  final OrderAlert? orderAlert;
   final PickPhoto pickPhoto;
 
   @override
@@ -48,6 +55,14 @@ class _AdminShellState extends State<AdminShell> {
   late final AdminAnalyticsService _analytics =
       widget.analyticsService ?? AdminAnalyticsService();
   AdminSection _section = AdminSection.live;
+  late final MenuAvailability _menu =
+      widget.menuAvailability ?? MenuAvailability();
+
+  late final OrderAlert _alert = widget.orderAlert ?? OrderAlert();
+  late final StreamSubscription<List<KitchenOrder>> _ordersSubscription;
+  late final Timer _clock;
+  List<KitchenOrder> _orders = const [];
+  Set<String>? _knownOrders;
   int _newOrders = 0;
 
   late final StaffProfileService? _profiles =
@@ -62,6 +77,65 @@ class _AdminShellState extends State<AdminShell> {
   void initState() {
     super.initState();
     unawaited(_loadPhoto());
+    unawaited(_alert.load());
+    // Followed here rather than on one page, so a new order is noticed from
+    // every page. The same query is shared, so it costs no extra reads.
+    _ordersSubscription = _kitchen
+        .watchOrders(limit: LiveBoardPage.limit)
+        .listen(_noticeOrders, onError: (_) {});
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) => _countNew());
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _clock.cancel();
+    _ordersSubscription.cancel();
+    if (widget.orderAlert == null) _alert.dispose();
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyUpEvent) unawaited(_alert.unlock());
+    return false;
+  }
+
+  Iterable<KitchenOrder> get _waiting {
+    final now = DateTime.now();
+    return _orders.where(
+      (order) => order.status == OrderStatuses.placed && order.isCurrent(now),
+    );
+  }
+
+  void _countNew() {
+    final count = _waiting.length;
+    if (mounted && count != _newOrders) setState(() => _newOrders = count);
+  }
+
+  void _noticeOrders(List<KitchenOrder> orders) {
+    _orders = orders;
+    _countNew();
+    final known = _knownOrders;
+    final arrivals = known == null
+        ? const <KitchenOrder>[] // First load: nothing is "new" yet.
+        : [
+            for (final order in _waiting)
+              if (!known.contains(order.id)) order,
+          ];
+    _knownOrders = {...?known, for (final order in orders) order.id};
+    if (arrivals.isEmpty || !mounted) return;
+    _alert.ring();
+    final order = arrivals.first;
+    AppNotification.show(
+      context,
+      message: arrivals.length == 1
+          ? 'New order ${order.orderNumber} · ${usd(order.totalCents / 100)}'
+          : '${arrivals.length} new orders',
+      tone: AppNotificationTone.success,
+      actionLabel: _section == AdminSection.live ? null : 'VIEW',
+      onAction: () => setState(() => _section = AdminSection.live),
+    );
   }
 
   Future<void> _loadPhoto() async {
@@ -120,12 +194,8 @@ class _AdminShellState extends State<AdminShell> {
   @override
   Widget build(BuildContext context) {
     final page = switch (_section) {
-      AdminSection.live => LiveBoardPage(
-        service: _kitchen,
-        onNewOrderCount: (count) {
-          if (count != _newOrders) setState(() => _newOrders = count);
-        },
-      ),
+      AdminSection.live => LiveBoardPage(service: _kitchen, alert: _alert),
+      AdminSection.menu => MenuPage(service: _menu),
       AdminSection.analytics => AnalyticsPage(service: _analytics),
       AdminSection.history => OrderHistoryPage(service: _kitchen),
     };
@@ -142,29 +212,34 @@ class _AdminShellState extends State<AdminShell> {
         body: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 1000;
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Sidebar(
-                  compact: compact,
-                  section: _section,
-                  newOrders: _newOrders,
-                  account: AccountMenu(
-                    profile: _profile,
+            // Any click lets the browser play the new order sound.
+            return Listener(
+              onPointerUp: (_) => unawaited(_alert.unlock()),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Sidebar(
                     compact: compact,
-                    onEditProfile: () => showEditProfile(
-                      context,
+                    section: _section,
+                    newOrders: _newOrders,
+                    account: AccountMenu(
                       profile: _profile,
-                      pickPhoto: widget.pickPhoto,
-                      onSave: _saveProfile,
+                      compact: compact,
+                      onEditProfile: () => showEditProfile(
+                        context,
+                        profile: _profile,
+                        pickPhoto: widget.pickPhoto,
+                        onSave: _saveProfile,
+                      ),
+                      onChangePhoto: _changePhoto,
+                      onSignOut: () =>
+                          unawaited(FirebaseAuth.instance.signOut()),
                     ),
-                    onChangePhoto: _changePhoto,
-                    onSignOut: () => unawaited(FirebaseAuth.instance.signOut()),
+                    onSelect: (section) => setState(() => _section = section),
                   ),
-                  onSelect: (section) => setState(() => _section = section),
-                ),
-                Expanded(child: page),
-              ],
+                  Expanded(child: page),
+                ],
+              ),
             );
           },
         ),
@@ -192,6 +267,7 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = [
       (AdminSection.live, DashboardIcons.liveOrders, 'Live orders'),
+      (AdminSection.menu, DashboardIcons.menu, 'Menu'),
       (AdminSection.analytics, DashboardIcons.analytics, 'Sales analytics'),
       (AdminSection.history, DashboardIcons.history, 'Order history'),
     ];

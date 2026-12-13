@@ -175,6 +175,10 @@ class KitchenOrder {
   final DateTime? prepStartedAt;
   final DateTime? prepFinishedAt;
 
+  /// An unfinished order older than a day was forgotten rather than waiting.
+  bool isCurrent(DateTime now) =>
+      isFinished || now.difference(createdAt ?? now) < const Duration(days: 1);
+
   bool get isFinished => OrderStatuses.isFinished(status);
   String? get nextStatus => OrderStatuses.next(status, isPickup: isPickup);
 }

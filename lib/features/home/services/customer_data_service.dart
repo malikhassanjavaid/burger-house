@@ -136,10 +136,11 @@ List<CartItem> _cartItemsFromRaw(
     if (menuItem == null) continue;
     final quantity = (map['quantity'] as num?)?.toInt() ?? 0;
     if (quantity < 1) continue;
-    final storedSize = (map['size'] as String?)?.trim() ?? '';
-    final size = storedSize.isNotEmpty
-        ? storedSize
-        : MenuPricing.sizesFor(menuItem).keys.first;
+    // Older drafts can hold a size the item doesn't come in, which the server
+    // would refuse at checkout.
+    final sizes = MenuPricing.sizesFor(menuItem);
+    final storedSize = (map['size'] as String?)?.trim();
+    final size = sizes.containsKey(storedSize) ? storedSize! : sizes.keys.first;
     final addOns =
         (map['addOns'] as List?)
             ?.whereType<String>()

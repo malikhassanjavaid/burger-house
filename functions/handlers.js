@@ -22,6 +22,7 @@ const {
   validatedContact,
   validatedPaymentMethod,
 } = require("./orders");
+const {assertInStock, soldOutIds} = require("./availability");
 const {assertTransition, statusUpdate} = require("./order_status");
 const {previousRange, summarizeOrders, validatedRange} = require("./analytics");
 
@@ -208,6 +209,9 @@ function createHandlers({db, auth, stripe}) {
     try {
       const quote = await quoteFor(uid, data.cart);
       assertOrderable(quote);
+      // Checked before charging. Once a customer has paid, the order is kept
+      // even if an item sells out a moment later.
+      assertInStock(quote, await soldOutIds(db));
 
       const checkoutRef = db.collection("checkouts")
         .doc(`${uid}_${idempotencyKey}`);
@@ -383,6 +387,7 @@ function createHandlers({db, auth, stripe}) {
         couponEligible: await isCouponEligible(uid, data.cart),
       });
       assertOrderable(quote);
+      assertInStock(quote, await soldOutIds(db));
       const paymentMethod = validatedPaymentMethod(
         data.paymentMethod,
         quote.fulfillmentMethod,

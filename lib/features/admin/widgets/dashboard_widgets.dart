@@ -235,8 +235,10 @@ class DashboardSearchField extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onChanged,
+    this.hint = 'Search order, name or phone',
   });
 
+  final String hint;
   final TextEditingController controller;
   final VoidCallback onChanged;
 
@@ -255,7 +257,7 @@ class DashboardSearchField extends StatelessWidget {
         onChanged: (_) => onChanged(),
         style: const TextStyle(fontSize: 14, color: DashboardColors.ink),
         decoration: InputDecoration(
-          hintText: 'Search order, name or phone',
+          hintText: hint,
           hintStyle: const TextStyle(
             fontSize: 14,
             color: DashboardColors.muted,
@@ -466,14 +468,11 @@ class DashboardColumns extends StatelessWidget {
   }
 }
 
-final _photoById = {
-  for (final item in sampleMenu) item.id: item.displayAssetPath,
-};
-final _photoByName = {
-  for (final item in sampleMenu) item.name: item.displayAssetPath,
-};
+final _menuIds = {for (final item in sampleMenu) item.id};
+final _idByName = {for (final item in sampleMenu) item.name: item.id};
 
-/// The menu photo of an ordered item, found by id or name.
+/// The menu photo of an ordered item, found by id or name. These are small
+/// copies made by tools/make_menu_thumbs.js, so pages load quickly.
 class FoodPhoto extends StatelessWidget {
   const FoodPhoto({super.key, this.menuItemId, this.name, this.size = 36});
 
@@ -483,7 +482,7 @@ class FoodPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = _photoById[menuItemId] ?? _photoByName[name];
+    final id = _menuIds.contains(menuItemId) ? menuItemId : _idByName[name];
     final fallback = Icon(
       Icons.fastfood_rounded,
       size: size * .6,
@@ -493,14 +492,11 @@ class FoodPhoto extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: path == null
+        child: id == null
             ? fallback
             : Image.asset(
-                path,
+                'assets/images/menu_thumbs/$id.webp',
                 fit: BoxFit.contain,
-                cacheWidth:
-                    (size * MediaQuery.devicePixelRatioOf(context) * 1.5)
-                        .round(),
                 filterQuality: FilterQuality.medium,
                 errorBuilder: (_, _, _) => fallback,
               ),

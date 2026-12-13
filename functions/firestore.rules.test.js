@@ -12,10 +12,12 @@ const {
 const {
   Bytes,
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
   getDoc,
+  serverTimestamp,
   setDoc,
 } = require("firebase/firestore");
 
@@ -202,4 +204,31 @@ test("staff can save only their own small dashboard photo", async () => {
   await assertFails(setDoc(doc(other, "staffProfiles/staff-1"), photo(10)));
   await assertFails(setDoc(doc(customer, "staffProfiles/customer-1"), photo(10)));
   await assertSucceeds(deleteDoc(doc(staff, "staffProfiles/staff-1")));
+});
+
+test("only staff can switch menu items off, and customers can see them", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "admins/staff-1"), {name: "Kitchen"});
+  });
+  const staff = testEnv.authenticatedContext("staff-1").firestore();
+  const customer = testEnv.authenticatedContext("customer-1", {
+    phone_number: "+923001234567",
+  }).firestore();
+  const anonymous = testEnv.unauthenticatedContext().firestore();
+  const path = "menu/availability";
+
+  await assertSucceeds(setDoc(doc(staff, path), {soldOut: ["cola"]}));
+  await assertSucceeds(setDoc(
+    doc(staff, path),
+    {soldOut: arrayUnion("fries"), updatedAt: serverTimestamp()},
+    {merge: true},
+  ));
+  await assertFails(setDoc(doc(staff, path), {soldOut: "cola"}));
+  await assertFails(setDoc(doc(staff, path), {soldOut: [], prices: {cola: 0}}));
+  await assertFails(setDoc(doc(staff, "menu/prices"), {soldOut: []}));
+  await assertFails(deleteDoc(doc(staff, path)));
+
+  await assertSucceeds(getDoc(doc(customer, path)));
+  await assertFails(setDoc(doc(customer, path), {soldOut: []}));
+  await assertFails(getDoc(doc(anonymous, path)));
 });

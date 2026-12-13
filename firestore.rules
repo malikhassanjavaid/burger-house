@@ -61,6 +61,16 @@ service cloud.firestore {
         && request.resource.data.photo.size() <= 200000;
     }
 
+    match /menu/availability {
+      // Which menu items are sold out: customers follow it, staff change it.
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(["soldOut", "updatedAt"])
+        && request.resource.data.soldOut is list
+        && request.resource.data.soldOut.size() <= 200;
+      allow delete: if false;
+    }
+
     match /orders/{orderId} {
       // Orders are created only by the placeOrder Cloud Function, which prices
       // every item on the server. Clients can never set prices or totals.

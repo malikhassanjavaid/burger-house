@@ -7,6 +7,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_loader.dart';
+import '../../../core/widgets/app_notification.dart';
 import '../../../core/widgets/app_pressable.dart';
 import '../../../core/widgets/app_primary_button.dart';
 import '../../../core/widgets/brand_logo.dart';
@@ -20,10 +21,13 @@ import '../models/cart_item.dart';
 import '../models/fulfillment_method.dart';
 import '../models/menu_item.dart';
 import '../services/customer_data_service.dart';
+import '../services/menu_availability.dart';
+import '../services/order_again.dart';
 import '../widgets/first_order_offer_dialog.dart';
 import '../widgets/home_hero_carousel.dart';
 import '../widgets/profile_tab.dart';
 import '../widgets/restaurant_menu_tab.dart';
+import '../widgets/sold_out.dart';
 import 'cart_screen.dart';
 import 'menu_details_screen.dart';
 import 'profile_address_screen.dart';
@@ -67,11 +71,15 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _firstOrderOfferFlowActive = false;
   bool _isStaff = false;
   StreamSubscription<bool>? _staffSubscription;
+  StreamSubscription<Set<String>>? _soldOutSubscription;
+  late final StreamSubscription<Map<String, dynamic>> _orderAgainSubscription;
 
   @override
   void initState() {
     super.initState();
     _watchStaffAccess();
+    _watchSoldOut();
+    _orderAgainSubscription = OrderAgain.requests.listen(_orderAgain);
     unawaited(_loadDeliveryLocation());
     unawaited(_restoreCustomerState());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -277,6 +285,46 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Keeps the sold out labels live. If it can't be read, the menu stays as
+  /// it is and the server still refuses sold out items.
+  void _watchSoldOut() {
+    try {
+      _soldOutSubscription = MenuAvailability().watch().listen(
+        (soldOut) => MenuAvailability.soldOut.value = soldOut,
+        onError: (_) {},
+      );
+    } catch (_) {
+      // Firestore unavailable.
+    }
+  }
+
+  /// Puts a past order back in the matching cart and opens it.
+  void _orderAgain(Map<String, dynamic> order) {
+    if (!mounted) return;
+    final again = OrderAgain.fromOrder(
+      order,
+      soldOut: MenuAvailability.soldOut.value,
+    );
+    final missing = again.unavailable;
+    if (missing.isNotEmpty) {
+      AppNotification.show(
+        context,
+        message: again.items.isEmpty
+            ? 'Nothing from that order is available right now.'
+            : '${missing.join(', ')} ${missing.length == 1 ? 'is' : 'are'} not '
+                  'available right now. The rest is in your cart.',
+        tone: again.items.isEmpty
+            ? AppNotificationTone.error
+            : AppNotificationTone.info,
+      );
+    }
+    if (again.items.isEmpty) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _fulfillmentMethod = again.fulfillmentMethod);
+    again.items.forEach(_addCartItem);
+    unawaited(_openCart());
+  }
+
   Future<void> _openKitchen() {
     return Navigator.push<void>(
       context,
@@ -287,13 +335,15 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _staffSubscription?.cancel();
+    _soldOutSubscription?.cancel();
+    _orderAgainSubscription.cancel();
     _searchController.dispose();
     _menuSearchFocusNode.dispose();
     super.dispose();
   }
 
   void _addQuickItem(MenuItem item) {
-    _addCartItem(CartItem(menuItem: item, quantity: 1, unitPrice: item.price));
+    _addCartItem(CartItem.standard(item));
     _showMenuWithCart();
   }
 
@@ -1240,16 +1290,19 @@ class _SavedFoodCard extends StatelessWidget {
                               ),
                               Padding(
                                 padding: const EdgeInsets.all(6),
-                                child: Hero(
-                                  tag: 'saved-${item.id}',
-                                  child: Image.asset(
-                                    item.displayAssetPath,
-                                    fit: BoxFit.contain,
-                                    filterQuality: FilterQuality.high,
-                                    errorBuilder: (_, _, _) => Center(
-                                      child: Text(
-                                        item.emoji,
-                                        style: const TextStyle(fontSize: 50),
+                                child: SoldOutPicture(
+                                  menuItemId: item.id,
+                                  child: Hero(
+                                    tag: 'saved-${item.id}',
+                                    child: Image.asset(
+                                      item.displayAssetPath,
+                                      fit: BoxFit.contain,
+                                      filterQuality: FilterQuality.high,
+                                      errorBuilder: (_, _, _) => Center(
+                                        child: Text(
+                                          item.emoji,
+                                          style: const TextStyle(fontSize: 50),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1365,12 +1418,22 @@ class _SavedFoodCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 7),
                                   Expanded(
-                                    child: AppPrimaryButton(
-                                      label: narrow ? 'Add' : 'Add to cart',
-                                      icon: Icons.shopping_cart_outlined,
-                                      onPressed: onAdd,
-                                      height: 35,
-                                      borderRadius: 12,
+                                    child: SoldOutBuilder(
+                                      menuItemId: item.id,
+                                      builder: (context, soldOut) =>
+                                          AppPrimaryButton(
+                                            label: soldOut
+                                                ? 'Sold out'
+                                                : narrow
+                                                ? 'Add'
+                                                : 'Add to cart',
+                                            icon: soldOut
+                                                ? null
+                                                : Icons.shopping_cart_outlined,
+                                            onPressed: soldOut ? null : onAdd,
+                                            height: 35,
+                                            borderRadius: 12,
+                                          ),
                                     ),
                                   ),
                                 ],

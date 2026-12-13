@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_loader.dart';
-import '../../../core/widgets/app_notification.dart';
 import '../../kitchen/services/kitchen_service.dart';
 import '../../kitchen/widgets/kitchen_order_card.dart';
 import '../services/live_sales.dart';
+import '../services/order_alert.dart';
 import '../widgets/charts.dart';
+import '../widgets/dashboard_icons.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/order_details_panel.dart';
 import '../widgets/revenue_hero.dart';
@@ -43,31 +45,23 @@ enum OrderStage {
 /// The manager's live page: today's revenue, how many orders are at each
 /// stage, and the orders themselves with their next step.
 class LiveBoardPage extends StatefulWidget {
-  const LiveBoardPage({
-    super.key,
-    required this.service,
-    required this.onNewOrderCount,
-  });
+  const LiveBoardPage({super.key, required this.service, required this.alert});
+
+  /// Enough for today and yesterday, which the comparison needs.
+  static const limit = 300;
 
   final KitchenService service;
 
-  /// Reports how many orders are waiting to be started.
-  final ValueChanged<int> onNewOrderCount;
+  /// The new order sound, switched on and off here.
+  final OrderAlert alert;
 
   @override
   State<LiveBoardPage> createState() => _LiveBoardPageState();
 }
 
 class _LiveBoardPageState extends State<LiveBoardPage> {
-  /// Enough for today and yesterday, which the comparison needs.
-  static const _limit = 300;
-
-  /// An unfinished order older than this was forgotten rather than waiting,
-  /// so it leaves this page. It stays in Order history.
-  static const _activeFor = Duration(days: 1);
-
   late final Stream<List<KitchenOrder>> _orders = widget.service.watchOrders(
-    limit: _limit,
+    limit: LiveBoardPage.limit,
   );
   final _search = TextEditingController();
   final Set<String> _updating = {};
@@ -75,7 +69,6 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
   /// Orders that arrived while the page was open and haven't been touched.
   final Set<String> _fresh = {};
   Set<String>? _knownIds;
-  int _reportedNew = -1;
   OrderStage? _stage;
 
   /// Keeps the clock and the waiting times moving between orders.
@@ -102,29 +95,11 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
     final ids = orders.map((o) => o.id).toSet();
     final known = _knownIds;
     _knownIds = ids;
-    final waiting = placed.length;
-    if (waiting != _reportedNew) {
-      _reportedNew = waiting;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onNewOrderCount(waiting);
-      });
-    }
     _fresh.removeWhere((id) => !placed.any((order) => order.id == id));
     if (known == null) return; // First load: nothing is "new" yet.
-    final arrivals = placed.where((order) => !known.contains(order.id));
-    for (final order in arrivals) {
-      _fresh.add(order.id);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        AppNotification.show(
-          context,
-          message:
-              'New order ${order.orderNumber} · '
-              '${usd(order.totalCents / 100)}',
-          tone: AppNotificationTone.success,
-        );
-      });
-    }
+    _fresh.addAll(
+      placed.map((order) => order.id).where((id) => !known.contains(id)),
+    );
   }
 
   Future<void> _move(KitchenOrder order, String status) async {
@@ -160,12 +135,16 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
         final orders = snapshot.data!;
         final current = [
           for (final o in orders)
-            if (o.isFinished || now.difference(o.createdAt ?? now) < _activeFor)
-              o,
+            // Forgotten orders leave this page but stay in Order history.
+            if (o.isCurrent(now)) o,
         ];
         _noticeNewOrders(current);
         final today = DateTime(now.year, now.month, now.day);
-        final sales = LiveSales.from(orders, now: now, limit: _limit);
+        final sales = LiveSales.from(
+          orders,
+          now: now,
+          limit: LiveBoardPage.limit,
+        );
 
         List<KitchenOrder> inStage(OrderStage stage) {
           final list = current.where((o) => stage.contains(o.status));
@@ -197,10 +176,17 @@ class _LiveBoardPageState extends State<LiveBoardPage> {
         final header = DashboardHeader(
           title: 'Live orders',
           subtitle: longDateTime(now),
-          trailing: DashboardSearchField(
-            key: const ValueKey('live-search'),
-            controller: _search,
-            onChanged: () => setState(() {}),
+          trailing: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _SoundButton(alert: widget.alert),
+              DashboardSearchField(
+                key: const ValueKey('live-search'),
+                controller: _search,
+                onChanged: () => setState(() {}),
+              ),
+            ],
           ),
         );
         final hero = _todayHero(sales);
@@ -757,4 +743,60 @@ class _OrderRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows whether new orders can be heard, and switches the sound.
+class _SoundButton extends StatelessWidget {
+  const _SoundButton({required this.alert});
+
+  final OrderAlert alert;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: alert,
+    builder: (context, _) {
+      final audible = alert.on && alert.ready;
+      final (label, hint) = !alert.on
+          ? ('Sound off', 'Play a bell when a new order arrives')
+          : alert.ready
+          ? ('Sound on', 'New orders ring a bell. Click to switch it off')
+          : (
+              'Click to turn on sound',
+              'The browser keeps a page silent until you click it',
+            );
+      return Tooltip(
+        message: hint,
+        child: OutlinedButton.icon(
+          key: const ValueKey('order-sound'),
+          // Follows what the button says, because the click itself may have
+          // just unlocked the sound.
+          onPressed: () => alert.turn(on: !audible),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: audible
+                ? DashboardColors.ink
+                : DashboardColors.redDeep,
+            backgroundColor: audible ? Colors.white : DashboardColors.blush,
+            minimumSize: const Size(0, 42),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            side: BorderSide(
+              color: audible ? DashboardColors.line : const Color(0xFFF5C6CD),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            textStyle: const TextStyle(
+              fontFamily: AppTypography.fontFamily,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          icon: Icon(
+            audible ? DashboardIcons.soundOn : DashboardIcons.soundOff,
+            size: 19,
+          ),
+          label: Text(label),
+        ),
+      );
+    },
+  );
 }

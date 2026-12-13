@@ -14,7 +14,9 @@ import '../data/sample_menu.dart';
 import '../models/cart_item.dart';
 import '../models/fulfillment_method.dart';
 import '../models/menu_item.dart';
+import '../services/menu_availability.dart';
 import '../services/order_service.dart';
+import '../widgets/sold_out.dart';
 import 'checkout_screen.dart';
 import 'menu_details_screen.dart';
 
@@ -87,6 +89,29 @@ class _CartScreenState extends State<CartScreen> {
     super.initState();
     _items = List.of(widget.items);
     _refreshRecommendations();
+    MenuAvailability.soldOut.addListener(_availabilityChanged);
+  }
+
+  @override
+  void dispose() {
+    MenuAvailability.soldOut.removeListener(_availabilityChanged);
+    super.dispose();
+  }
+
+  void _availabilityChanged() => setState(_refreshRecommendations);
+
+  List<CartItem> get _soldOutItems => [
+    for (final item in _items)
+      if (MenuAvailability.soldOut.value.contains(item.menuItem.id)) item,
+  ];
+
+  void _removeSoldOut() {
+    final soldOut = _soldOutItems;
+    setState(() {
+      _items.removeWhere(soldOut.contains);
+      _refreshRecommendations();
+    });
+    _notifyHome();
   }
 
   void _refreshRecommendations() {
@@ -99,6 +124,7 @@ class _CartScreenState extends State<CartScreen> {
               .where(
                 (item) =>
                     item.category == category &&
+                    !MenuAvailability.soldOut.value.contains(item.id) &&
                     !_items.any((cart) => cart.menuItem.id == item.id),
               )
               .toList()
@@ -145,7 +171,7 @@ class _CartScreenState extends State<CartScreen> {
 
   void _addRecommendation(MenuItem item) {
     setState(() {
-      _items.add(CartItem(menuItem: item, quantity: 1, unitPrice: item.price));
+      _items.add(CartItem.standard(item));
       _refreshRecommendations();
     });
     _notifyHome();
@@ -346,6 +372,7 @@ class _CartScreenState extends State<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final soldOut = _soldOutItems;
     return Scaffold(
       backgroundColor: _cartBg,
       body: _items.isEmpty
@@ -459,11 +486,13 @@ class _CartScreenState extends State<CartScreen> {
                     ],
                   ),
                 ),
+                if (soldOut.isNotEmpty)
+                  _SoldOutNotice(items: soldOut, onRemove: _removeSoldOut),
                 _CartBottomBar(
                   item: _items.first.menuItem,
                   itemCount: _itemCount,
                   total: _total,
-                  enabled: _meetsMinimum,
+                  enabled: _meetsMinimum && soldOut.isEmpty,
                   onCheckout: _checkout,
                 ),
               ],
@@ -599,9 +628,12 @@ class _CartItemCard extends StatelessWidget {
           width: 76,
           height: 76,
           padding: const EdgeInsets.all(4),
-          child: Image.asset(
-            item.menuItem.displayAssetPath,
-            fit: BoxFit.contain,
+          child: SoldOutPicture(
+            menuItemId: item.menuItem.id,
+            child: Image.asset(
+              item.menuItem.displayAssetPath,
+              fit: BoxFit.contain,
+            ),
           ),
         ),
         const SizedBox(width: 11),
@@ -1117,6 +1149,55 @@ class _TotalRow extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Explains why checkout is off and fixes it in one tap.
+class _SoldOutNotice extends StatelessWidget {
+  const _SoldOutNotice({required this.items, required this.onRemove});
+
+  final List<CartItem> items;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = {for (final item in items) item.menuItem.name};
+    return Container(
+      key: const ValueKey('cart-sold-out'),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: AppColors.blush,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              names.length == 1
+                  ? '${names.first} has sold out. Remove it to check out.'
+                  : '${names.length} items have sold out. Remove them to '
+                        'check out.',
+              style: const TextStyle(
+                color: _cartInk,
+                fontSize: 12,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('cart-remove-sold-out'),
+            onPressed: onRemove,
+            style: TextButton.styleFrom(foregroundColor: _cartRed),
+            child: const Text(
+              'Remove',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CartBottomBar extends StatelessWidget {

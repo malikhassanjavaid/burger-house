@@ -8,13 +8,16 @@ import 'package:flutter_application_1/core/theme/app_theme.dart';
 import 'package:flutter_application_1/features/admin/admin_shell.dart';
 import 'package:flutter_application_1/features/admin/pages/order_history_page.dart';
 import 'package:flutter_application_1/features/admin/services/admin_analytics_service.dart';
+import 'package:flutter_application_1/features/admin/services/order_alert.dart';
 import 'package:flutter_application_1/features/admin/services/photo_picker.dart';
 import 'package:flutter_application_1/features/admin/services/staff_profile_service.dart';
 import 'package:flutter_application_1/features/admin/widgets/charts.dart';
 import 'package:flutter_application_1/features/admin/widgets/dashboard_scale.dart';
 import 'package:flutter_application_1/features/admin/widgets/dashboard_widgets.dart';
+import 'package:flutter_application_1/features/home/services/menu_availability.dart';
 import 'package:flutter_application_1/features/kitchen/services/kitchen_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeKitchen extends KitchenService {
   _FakeKitchen(this.orders);
@@ -84,6 +87,26 @@ class _FakeProfiles implements StaffProfileService {
   Future<void> savePhoto(Uint8List? value) async {
     if (offline) throw Exception('offline');
     photo = value;
+  }
+}
+
+class _FakeMenu extends MenuAvailability {
+  final _changes = StreamController<Set<String>>.broadcast();
+  Set<String> soldOutNow = {'cola'};
+  bool offline = false;
+
+  @override
+  Stream<Set<String>> watch() async* {
+    yield soldOutNow;
+    yield* _changes.stream;
+  }
+
+  @override
+  Future<void> setSoldOut(String menuItemId, bool soldOut) async {
+    if (offline) throw Exception('offline');
+    soldOutNow = {...soldOutNow};
+    soldOut ? soldOutNow.add(menuItemId) : soldOutNow.remove(menuItemId);
+    _changes.add(soldOutNow);
   }
 }
 
@@ -211,6 +234,141 @@ void main() {
       isNull,
       reason: problem is FlutterError ? problem.toStringDeep() : '',
     );
+  });
+
+  testWidgets('a new order rings on every page once sound is allowed', (
+    tester,
+  ) async {
+    await _desktop(tester);
+    SharedPreferences.setMockInitialValues({});
+    final orders = StreamController<List<KitchenOrder>>.broadcast();
+    addTearDown(orders.close);
+    var allowed = false;
+    var rings = 0;
+    final alert = OrderAlert(
+      isReady: () => allowed,
+      unlock: () async => allowed = true,
+      play: () => rings++,
+    );
+    addTearDown(alert.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: dashboardTheme(),
+        home: AdminShell(
+          user: null,
+          kitchenService: _FakeKitchen(orders),
+          analyticsService: _FakeAnalytics(),
+          menuAvailability: _FakeMenu(),
+          orderAlert: alert,
+        ),
+      ),
+    );
+    final list = [_order('a')];
+    Future<void> arrive(String id) async {
+      orders.add([...list..insert(0, _order(id))]);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    // Orders already waiting when the page opens are not news.
+    orders.add([...list]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Click to turn on sound'), findsOneWidget);
+    await arrive('b');
+    expect(rings, 0);
+
+    // The button turns the sound on and lets the manager hear it.
+    await tester.tap(find.byKey(const ValueKey('order-sound')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sound on'), findsOneWidget);
+    expect(rings, 1);
+
+    // It rings on other pages too, and the message leads to the order.
+    await tester.tap(find.byKey(const ValueKey('admin-nav-menu')));
+    await tester.pump();
+    await tester.pump();
+    await arrive('c');
+    expect(rings, 2);
+    expect(_badge('3'), findsOneWidget);
+    expect(find.textContaining('New order HS-C'), findsOneWidget);
+    await tester.tap(find.text('VIEW'));
+    await tester.pump();
+    orders.add([...list]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Active orders'), findsOneWidget);
+
+    // A status change is not a new order.
+    list[0] = _order('c', status: 'preparing');
+    orders.add([...list]);
+    await tester.pump();
+    expect(rings, 2);
+
+    // Switched off, it stays quiet and is remembered.
+    await tester.tap(find.byKey(const ValueKey('order-sound')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sound off'), findsOneWidget);
+    await arrive('d');
+    expect(rings, 2);
+    final remembered = OrderAlert(isReady: () => true, play: () {});
+    addTearDown(remembered.dispose);
+    await remembered.load();
+    expect(remembered.on, isFalse);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the menu page switches items off and on', (tester) async {
+    await _desktop(tester);
+    final orders = StreamController<List<KitchenOrder>>.broadcast();
+    addTearDown(orders.close);
+    final menu = _FakeMenu();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: dashboardTheme(),
+        home: AdminShell(
+          user: null,
+          kitchenService: _FakeKitchen(orders),
+          analyticsService: _FakeAnalytics(),
+          menuAvailability: menu,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('admin-nav-menu')));
+    await tester.pump();
+    await tester.pump();
+    Finder toggle(String id) => find.descendant(
+      of: find.byKey(ValueKey('menu-item-$id')),
+      matching: find.byType(Switch),
+    );
+
+    expect(find.text('Sold out 1'), findsOneWidget);
+    await tester.tap(toggle('classic-smash'));
+    await tester.pumpAndSettle();
+    expect(menu.soldOutNow, {'cola', 'classic-smash'});
+    expect(find.text('Sold out 2'), findsOneWidget);
+
+    await tester.tap(find.text('Sold out 2'));
+    await tester.pumpAndSettle();
+    expect(toggle('firehouse'), findsNothing);
+    await tester.tap(toggle('cola'));
+    await tester.pumpAndSettle();
+    expect(menu.soldOutNow, {'classic-smash'});
+    expect(toggle('cola'), findsNothing);
+
+    // A failed change is explained and the switch stays where it was.
+    menu.offline = true;
+    await tester.tap(toggle('classic-smash'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('could not be changed'), findsOneWidget);
+    expect(tester.widget<Switch>(toggle('classic-smash')).value, isFalse);
+
+    await tester.enterText(find.byKey(const ValueKey('menu-search')), 'wings');
+    await tester.tap(find.text('All 35'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Switch), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 6));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('unfinished orders older than a day leave the live page', (

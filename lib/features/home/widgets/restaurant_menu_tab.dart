@@ -9,6 +9,7 @@ import '../models/cart_item.dart';
 import '../models/menu_item.dart';
 import 'menu_cart_summary_bar.dart';
 import 'menu_page_header.dart';
+import 'sold_out.dart';
 
 const _menuBackground = Colors.white;
 const _menuBorder = Color(0xFFE4EAF0);
@@ -643,12 +644,15 @@ class RestaurantMenuCard extends StatelessWidget {
                       children: [
                         Padding(
                           padding: EdgeInsets.all(compact ? 7 : 9),
-                          child: compact
-                              ? artwork
-                              : Hero(
-                                  tag: 'menu-art-${item.id}',
-                                  child: artwork,
-                                ),
+                          child: SoldOutPicture(
+                            menuItemId: item.id,
+                            child: compact
+                                ? artwork
+                                : Hero(
+                                    tag: 'menu-art-${item.id}',
+                                    child: artwork,
+                                  ),
+                          ),
                         ),
                         Positioned(
                           top: compact ? 5 : 7,

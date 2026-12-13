@@ -10,6 +10,7 @@ import '../../../core/widgets/app_pressable.dart';
 import '../models/fulfillment_method.dart';
 import '../models/menu_item.dart';
 import 'restaurant_menu_tab.dart';
+import 'sold_out.dart';
 
 const _homePosterAspectRatio = 942 / 1672;
 const _bestSellerViewportHeight = 252.0;
@@ -750,13 +751,16 @@ class _BestSellerPosters extends StatelessWidget {
                         onTap: feedbackOnTap,
                         splashColor: AppColors.red.withValues(alpha: .10),
                         highlightColor: AppColors.red.withValues(alpha: .04),
-                        child: Image.asset(
-                          deal.assetPath,
-                          width: posterWidth,
-                          height: posterHeight,
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          cacheWidth: posterCacheWidth,
+                        child: SoldOutPicture(
+                          menuItemId: deal.id,
+                          child: Image.asset(
+                            deal.assetPath,
+                            width: posterWidth,
+                            height: posterHeight,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.medium,
+                            cacheWidth: posterCacheWidth,
+                          ),
                         ),
                       ),
                     ),

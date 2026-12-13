@@ -6,14 +6,30 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency.dart';
 import '../../../core/widgets/app_loader.dart';
 import '../data/sample_menu.dart';
+import '../services/order_again.dart';
 import '../widgets/profile_page_header.dart';
 
 class ProfileOrdersScreen extends StatelessWidget {
-  const ProfileOrdersScreen({super.key});
+  const ProfileOrdersScreen({super.key, this.orders});
+
+  /// Order documents by id. Injected in tests; Firestore otherwise.
+  final Stream<Map<String, Map<String, dynamic>>>? orders;
+
+  static Stream<Map<String, Map<String, dynamic>>>? _ownOrders() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    return FirebaseFirestore.instance
+        .collection('orders')
+        .where('customerId', isEqualTo: user.uid)
+        .snapshots()
+        .map(
+          (snapshot) => {for (final doc in snapshot.docs) doc.id: doc.data()},
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final orders = this.orders ?? _ownOrders();
     return Scaffold(
       backgroundColor: profilePageBackground,
       body: Column(
@@ -23,17 +39,14 @@ class ProfileOrdersScreen extends StatelessWidget {
             onBack: () => Navigator.pop(context),
           ),
           Expanded(
-            child: user == null
+            child: orders == null
                 ? const _OrdersMessage(
                     icon: Icons.lock_outline_rounded,
                     title: 'Please sign in again',
                     message: 'Your session ended before orders could load.',
                   )
-                : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance
-                        .collection('orders')
-                        .where('customerId', isEqualTo: user.uid)
-                        .snapshots(),
+                : StreamBuilder<Map<String, Map<String, dynamic>>>(
+                    stream: orders,
                     builder: (context, snapshot) {
                       if (snapshot.hasError) {
                         return const _OrdersMessage(
@@ -47,17 +60,17 @@ class ProfileOrdersScreen extends StatelessWidget {
                         return const Center(child: AppLoader());
                       }
 
-                      final documents = [...?snapshot.data?.docs]
+                      final documents = [...?snapshot.data?.entries]
                         ..sort((a, b) {
                           final aTime =
-                              ((a.data()['createdAt'] ??
-                                          a.data()['createdAtClient'])
+                              ((a.value['createdAt'] ??
+                                          a.value['createdAtClient'])
                                       as Timestamp?)
                                   ?.millisecondsSinceEpoch ??
                               0;
                           final bTime =
-                              ((b.data()['createdAt'] ??
-                                          b.data()['createdAtClient'])
+                              ((b.value['createdAt'] ??
+                                          b.value['createdAtClient'])
                                       as Timestamp?)
                                   ?.millisecondsSinceEpoch ??
                               0;
@@ -74,7 +87,7 @@ class ProfileOrdersScreen extends StatelessWidget {
 
                       final activeCount = documents.where((document) {
                         final status =
-                            (document.data()['status'] as String?) ?? 'placed';
+                            (document.value['status'] as String?) ?? 'placed';
                         return !_isFinishedStatus(status);
                       }).length;
 
@@ -105,8 +118,8 @@ class ProfileOrdersScreen extends StatelessWidget {
                           }
                           final document = documents[index - 2];
                           return _OrderCard(
-                            id: document.id,
-                            data: document.data(),
+                            id: document.key,
+                            data: document.value,
                           );
                         },
                       );
@@ -423,9 +436,45 @@ class _OrderCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (finished) ...[
+                const SizedBox(height: 10),
+                OrderAgainButton(order: data),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Puts the same food back in the cart and opens it.
+class OrderAgainButton extends StatelessWidget {
+  const OrderAgainButton({super.key, required this.order});
+
+  final Map<String, dynamic> order;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 44,
+      child: OutlinedButton.icon(
+        onPressed: () => OrderAgain.request(order),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.red,
+          side: const BorderSide(color: AppColors.red, width: 1.3),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        icon: const Icon(Icons.replay_rounded, size: 18),
+        label: const Text('Order again'),
       ),
     );
   }
@@ -566,6 +615,8 @@ Widget _orderDetailsSheet(
                     ],
                   ),
                 ),
+                const SizedBox(height: 14),
+                OrderAgainButton(order: data),
                 const SizedBox(height: 14),
                 _DetailSection(
                   title: isPickup ? 'Pickup details' : 'Delivery details',

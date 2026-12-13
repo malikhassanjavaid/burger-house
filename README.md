@@ -13,7 +13,7 @@ Stripe card payments, Cash on Delivery, and customer order history.
 - Searchable restaurant menu, favorites, deals, and product customization
 - Cart persistence, coupon validation, delivery fees, and checkout validation
 - Stripe PaymentIntents created and verified by authenticated Cloud Functions
-- Cash on Delivery and customer-owned Firestore order history
+- Cash on Delivery, live order tracking and one-tap “Order again”
 - Shared branded navigation, action bars, notifications, and form components
 - In-app privacy/account controls and public privacy/deletion documentation
 - API 36 Android configuration, upload signing, R8 protection, and adaptive icons
@@ -96,8 +96,10 @@ A separate web app for the owner or manager, built from the same project
 (`lib/main_admin.dart`):
 
 - **Live orders**: New → Preparing → Ready / On the way → Completed, updating
-  instantly, with today's revenue and order counts. New orders are highlighted
-  and counted in the browser tab title.
+  instantly, with today's revenue and order counts. New orders ring a bell, are
+  highlighted and counted in the browser tab title.
+- **Menu**: switch an item off when it runs out. Customers see “Sold out”
+  straight away and the server refuses it at checkout.
 - **Sales analytics**: revenue by day, orders by hour, best sellers,
   delivery vs pickup, card vs cash and coupon use (calculated by the server).
 - **Order history**: search, filter and copy orders as CSV for Excel.

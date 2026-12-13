@@ -1,3 +1,4 @@
+import '../data/menu_pricing.dart';
 import 'menu_item.dart';
 
 class CartItem {
@@ -9,6 +10,17 @@ class CartItem {
     this.addOns = const [],
     this.instructions = '',
   });
+
+  /// One of [item] added without opening its options: the first size, which
+  /// is what the menu price is for. The server refuses sizes an item doesn't
+  /// come in.
+  CartItem.standard(MenuItem item)
+    : this(
+        menuItem: item,
+        quantity: 1,
+        unitPrice: item.price,
+        size: MenuPricing.sizesFor(item).keys.first,
+      );
 
   final MenuItem menuItem;
   final int quantity;
