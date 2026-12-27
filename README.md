@@ -1,10 +1,25 @@
 # Hungry Spot
 
-Hungry Spot is a production-oriented Flutter food-ordering app with a branded
-onboarding flow, configurable menu items, cart and coupons, delivery/pickup,
-Stripe card payments, Cash on Delivery, and customer order history.
+A food-ordering app for customers and a live web dashboard for the restaurant
+manager, built from one Flutter codebase with Firebase, Stripe and a small
+Node.js server.
 
-![Hungry Spot onboarding](audit/linkedin-release/01-onboarding.png)
+> Portfolio project. Payments run in Stripe **test** mode, and the screenshots
+> show sample data.
+
+![Manager dashboard: live orders, today's revenue and best sellers](docs/screenshots/dash-live.webp)
+
+## Customer app
+
+| Home | Customize | Cart | Track | Order again |
+|:---:|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/app-home.webp" alt="Home screen with delivery or pickup, offers and deals" width="180"> | <img src="docs/screenshots/app-item.webp" alt="Burger page with patty choices" width="180"> | <img src="docs/screenshots/app-cart.webp" alt="Cart with three items" width="180"> | <img src="docs/screenshots/app-track.webp" alt="Confirmed order with live status" width="180"> | <img src="docs/screenshots/app-orders.webp" alt="Order history with an Order again button" width="180"> |
+
+## Manager dashboard
+
+| Menu: switch off what runs out | Sales analytics |
+|:---:|:---:|
+| <img src="docs/screenshots/dash-menu.webp" alt="Menu page with a switch for every item" width="440"> | <img src="docs/screenshots/dash-analytics.webp" alt="Sales analytics for the last seven days" width="440"> |
 
 ## Highlights
 
@@ -12,8 +27,11 @@ Stripe card payments, Cash on Delivery, and customer order history.
   Firebase SMS phone verification
 - Searchable restaurant menu, favorites, deals, and product customization
 - Cart persistence, coupon validation, delivery fees, and checkout validation
-- Stripe PaymentIntents created and verified by authenticated Cloud Functions
+- Prices, coupons and stock checked on the server, so a modified app can never
+  change what a customer pays
+- Stripe card payments created and verified by the server
 - Cash on Delivery, live order tracking and one-tap “Order again”
+- Desktop web dashboard for live orders, the menu and sales
 - Shared branded navigation, action bars, notifications, and form components
 - In-app privacy/account controls and public privacy/deletion documentation
 - API 36 Android configuration, upload signing, R8 protection, and adaptive icons
@@ -24,17 +42,25 @@ Stripe card payments, Cash on Delivery, and customer order history.
 ## Architecture
 
 ```text
-Flutter UI
+Customer app (Android)            Manager dashboard (web)
+lib/main.dart                     lib/main_admin.dart
+        │                                 │
+        └────────────────┬────────────────┘
+                         ├── Firebase Auth + Firestore   sign-in, live order updates
+                         └── Node.js server (functions/) prices, coupons, stock,
+                                     │                   orders, sales figures
+                                     └── Stripe          test card payments
+
+lib/
 ├── core/                 theme, routes, config, reusable widgets
-├── features/auth/        Firebase authentication
-├── features/home/        menu, cart, checkout, Stripe, orders, profile
-├── features/account/     privacy and deletion controls
-├── features/location/    optional map/location address setup
-└── features/onboarding/  first-run experience
-        │
-        ├── Firebase Auth + Firestore
-        ├── Firebase callable Functions
-        └── Stripe PaymentIntents
+└── features/
+    ├── auth/             sign-in and phone verification
+    ├── home/             menu, cart, checkout, orders, profile
+    ├── kitchen/          order status updates for staff
+    ├── admin/            manager dashboard
+    ├── account/          privacy and deletion controls
+    ├── location/         optional map/location address setup
+    └── onboarding/       first-run experience
 ```
 
 Card details are collected by Stripe’s native SDK. Secret Stripe keys stay in
@@ -90,7 +116,7 @@ Endpoints are `POST /api/<name>` for `quoteOrder`, `createPaymentIntent`,
 ID token (`Authorization: Bearer <token>`) and use the callable wire format
 (`{"data": ...}` in, `{"result": ...}` or `{"error": ...}` out).
 
-## Manager dashboard (desktop web)
+## Running the manager dashboard
 
 A separate web app for the owner or manager, built from the same project
 (`lib/main_admin.dart`):
@@ -173,10 +199,3 @@ Use separate Stripe test/live keys and verify the active Firebase project before
 every deployment. Deploy the phone-claim Firestore rules and payment Functions
 together, then confirm an authenticated account without a verified phone is
 rejected by both boundaries.
-
-## Portfolio demo
-
-Record a captioned 30–45 second mobile demo showing: home/deal selection,
-customization, cart/coupon, checkout, a clearly labeled Stripe **test** payment,
-and order confirmation. Do not show personal addresses, email addresses, API
-keys, terminal secrets, or real card information.
